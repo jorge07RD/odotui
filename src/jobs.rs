@@ -64,6 +64,8 @@ pub enum Ev {
     Running(Vec<crate::odoo::running::Running>),
     /// Terminó «Conectar».
     Login(Result<String, String>),
+    /// BDs de Odoo de un perfil, para elegir a cuál conectar.
+    ConnectDbs(String, Result<Vec<String>, String>),
 }
 
 /// Remitente atado a un log; además puede guardar las líneas para devolvérselas

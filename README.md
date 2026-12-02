@@ -24,7 +24,7 @@ Bases de datos, backups, servidor y módulos: con el mouse, con el teclado o con
 | 🖥️ **Instancia** | Inicia, para y reinicia Odoo (contenedor o `odoo-bin`) con el **log en vivo**: colores por nivel, tracebacks resaltados y filtro. Muestra **todos los Odoo que corren en la máquina** (de cualquier perfil, contenedores y los lanzados fuera de odotui) con su puerto y BD, y la cabecera indica desde cualquier pestaña si hay alguno (`● Odoo :8069`). |
 | 🧩 **Módulos** | Barra de búsqueda siempre visible: nombre técnico, nombre visible («Facturación»), categoría o resumen, sin tildes, los mejores primero y lo encontrado resaltado; chips Todos · Instalados · Propios · Cambiados · Disponibles. Instala (`-i`), actualiza (`-u`) o desinstala viendo la salida de Odoo. Marca con **⟳** tus addons cuyo código cambió y los actualiza de una vez. |
 | 🎯 **Una sola BD** | `i` en BDs corre Odoo solo con la base seleccionada (`-d` + `--db-filter`): las demás no se ven ni corren sus crons. `a` en Instancia vuelve a todas. |
-| 🔑 **Conectar** | Como en Odoo.sh: `o` abre Odoo en el navegador ya dentro como administrador y `O` deja elegir el usuario. No toca contraseñas. |
+| 🔑 **Conectar** | Como en Odoo.sh: `o` abre Odoo en el navegador ya dentro como administrador y `O` deja elegir el usuario. No toca contraseñas. En Instancia, `c` o el botón «conectar» de cada Odoo corriendo hacen lo mismo con cualquier perfil, sin cambiar el activo. |
 | 🐍 **Shell y psql** | `odoo shell` o `psql` sobre la BD seleccionada, en la misma terminal; al salir vuelves a la TUI. |
 | 🩺 **Tracebacks** | Solo errores con `e`, copia el último con `y` o haz clic en una línea roja para copiar su traceback. |
 | 🤖 **IA por MCP** | Claude Code, opencode o Codex manejan odotui entero: entienden modelos y vistas, restauran, actualizan, corren tests y leen tracebacks. **Si la TUI está abierta, lo ves en vivo.** |
@@ -220,6 +220,7 @@ Los backups nuevos se llaman `<bd>_<AAAA-MM-DD_HHMM>.zip` y se escriben con un n
 | botón Correr solo esta · Todas | `i` (BDs) · `a` (Instancia) | Odoo solo con la BD seleccionada · con todas otra vez |
 | botón Una BD… | `i` (Instancia) | Odoo solo con la BD que elijas en un selector con filtro (o con todas) |
 | botón Conectar · Como… | `o` · `O` (BDs) | entrar en Odoo como administrador · eligiendo el usuario |
+| botón Conectar · «conectar» en Odoo corriendo | `c` (Instancia) | entrar como administrador en el Odoo de este perfil o en el de esa fila (pregunta la BD si corre con todas) |
 | — | `S` · `P` (BDs) | `odoo shell` · `psql` sobre la BD |
 | botón Cambiados · Desinstalar | `U` · `d` (Módulos) | actualizar los addons con ⟳ · desinstalar |
 | clic en la barra de filtro | `/` · `Esc` | filtrar (en Módulos, buscar) · borrar el filtro; escribiendo, `↑↓` eligen fila |
