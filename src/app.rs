@@ -100,6 +100,14 @@ pub struct Palette {
     pub users: bool,
     /// Elige la BD de `App::db_pick` con la que correr Odoo.
     pub dbs: bool,
+    /// Elige la BD de `App::connect_pick` a la que conectar.
+    pub connect: bool,
+}
+
+/// BDs de un perfil para «Conectar» desde un Odoo que corre con todas.
+pub struct ConnectPick {
+    pub profile: Profile,
+    pub dbs: Vec<String>,
 }
 
 /// Usuarios de una BD para «Conectar como…».
@@ -128,6 +136,7 @@ pub struct App {
     pub login_pick: Option<LoginPick>,
     /// Opciones de «correr solo con…» desde Instancia; `None` = todas.
     pub db_pick: Vec<Option<String>>,
+    pub connect_pick: Option<ConnectPick>,
     /// BD en la que se está creando una sesión («Conectar»).
     pub connecting: Option<String>,
     pub form: Option<Form>,
@@ -233,6 +242,7 @@ impl App {
             palette: None,
             login_pick: None,
             db_pick: vec![],
+            connect_pick: None,
             connecting: None,
             form: None,
             confirm: None,
@@ -481,6 +491,74 @@ impl App {
         self.edit_marks(|m| m.touch(db, what));
     }
 
+    /// Igual, en cualquier perfil.
+    fn touch_db_of(&mut self, profile: &str, db: &str, what: &str) {
+        if self.current().is_some_and(|c| c.name == profile) {
+            self.touch_db(db, what);
+        } else if self.persist_marks {
+            dbmarks::touch(profile, db, what);
+        }
+    }
+
+    fn profile_named(&self, name: &str) -> Option<&Profile> {
+        self.cfg.profiles.iter().find(|p| p.name == name)
+    }
+
+    /// «Conectar» al Odoo de un perfil. Si corre con una sola BD, a esa; si
+    /// corre con todas, a la única que haya o pregunta a cuál.
+    fn connect_profile(&mut self, p: Profile, db: Option<String>) {
+        if let Some(db) = db {
+            self.touch_db_of(&p.name, &db, "conectar");
+            return self.connect_to(p, db, None);
+        }
+        let mine = self.current().is_some_and(|c| c.name == p.name);
+        if mine && !self.dbs.is_empty() {
+            let dbs = self.odoo_dbs().iter().map(|s| s.to_string()).collect();
+            return self.pick_connect(p, dbs);
+        }
+        self.toast(format!("buscando las BDs de «{}»…", p.name));
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let r = pg::list(&p)
+                .await
+                .map(|dbs| {
+                    dbs.into_iter()
+                        .filter(|d| d.version.is_some())
+                        .map(|d| d.name)
+                        .collect()
+                })
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(Ev::ConnectDbs(p.name, r));
+        });
+    }
+
+    /// Conecta a la única BD de Odoo o abre el selector (favoritas y recientes
+    /// primero).
+    fn pick_connect(&mut self, p: Profile, mut dbs: Vec<String>) {
+        match dbs.len() {
+            0 => self.toast(format!("«{}» no tiene BDs de Odoo", p.name)),
+            1 => {
+                let db = dbs.remove(0);
+                self.touch_db_of(&p.name, &db, "conectar");
+                self.connect_to(p, db, None);
+            }
+            _ => {
+                let mine = self.current().is_some_and(|c| c.name == p.name);
+                let marks = if mine || !self.persist_marks {
+                    self.db_marks.clone()
+                } else {
+                    dbmarks::load(&p.name)
+                };
+                dbs.sort_by(|a, b| marks.order(a, b));
+                self.connect_pick = Some(ConnectPick { profile: p, dbs });
+                self.palette = Some(Palette {
+                    connect: true,
+                    ..Palette::default()
+                });
+            }
+        }
+    }
+
     /// Relee las marcas si otro las cambió (la IA, otra TUI).
     fn reload_marks(&mut self, force: bool) {
         if !self.persist_marks {
@@ -636,10 +714,17 @@ impl App {
         let Some(p) = self.current().cloned() else {
             return;
         };
+        self.connect_to(p, db, uid);
+    }
+
+    /// «Conectar» con cualquier perfil (p. ej. el de un Odoo que corre aunque
+    /// no sea el activo).
+    fn connect_to(&mut self, p: Profile, db: String, uid: Option<i64>) {
         if let Some(other) = &self.connecting {
             return self.toast(format!("ya estoy conectando a «{other}»"));
         }
-        if self.inst_status == "detenido" {
+        let mine = self.current().is_some_and(|c| c.name == p.name);
+        if mine && self.inst_status == "detenido" {
             self.toast(format!(
                 "conectando a «{db}»… (Odoo está detenido: inícialo con s en Instancia)"
             ));
@@ -810,6 +895,14 @@ impl App {
                     });
                 }
                 Err(e) => self.toast(format!("✗ {e}")),
+            },
+            Ev::ConnectDbs(profile, r) => match r {
+                Ok(dbs) => {
+                    if let Some(p) = self.profile_named(&profile).cloned() {
+                        self.pick_connect(p, dbs);
+                    }
+                }
+                Err(e) => self.toast(format!("✗ BDs de «{profile}»: {e}")),
             },
             Ev::Login(r) => {
                 self.connecting = None;
@@ -1005,6 +1098,31 @@ impl App {
                         Ok(_) => self.toast(format!("abriendo {url}")),
                         Err(e) => self.toast(format!("✗ {e}")),
                     }
+                }
+            }
+            Action::ConnectRunning(i) => {
+                let Some(r) = self.running.get(i).cloned() else {
+                    return;
+                };
+                let Some(p) = r
+                    .profile
+                    .as_deref()
+                    .and_then(|n| self.profile_named(n))
+                    .cloned()
+                else {
+                    return self.toast(format!(
+                        "no sé de qué perfil es «{}»: usa «abrir» y entra a mano",
+                        r.who()
+                    ));
+                };
+                self.connect_profile(p, r.db);
+            }
+            Action::ConnectDb(i) => {
+                if let Some(pick) = self.connect_pick.take()
+                    && let Some(db) = pick.dbs.get(i).cloned()
+                {
+                    self.touch_db_of(&pick.profile.name, &db, "conectar");
+                    self.connect_to(pick.profile, db, None);
                 }
             }
             Action::RunDb(i) => {
@@ -1286,6 +1404,10 @@ impl App {
                 self.dev = !self.dev;
                 let state = if self.dev { "activado" } else { "desactivado" };
                 self.toast(format!("--dev=all {state} (al próximo inicio)"));
+            }
+            Cmd::InstConnect => {
+                let db = self.inst_db.clone();
+                self.connect_profile(p, db);
             }
             Cmd::InstOpen => {
                 let url = p.url().to_string();
@@ -2095,6 +2217,14 @@ impl App {
                 .collect();
             return self.palette_filter(all);
         }
+        if self.palette.as_ref().is_some_and(|p| p.connect) {
+            let dbs = self.connect_pick.iter().flat_map(|p| p.dbs.iter());
+            let all = dbs
+                .enumerate()
+                .map(|(i, db)| (format!("  {db}"), Action::ConnectDb(i)))
+                .collect();
+            return self.palette_filter(all);
+        }
         if self.palette.as_ref().is_some_and(|p| p.users) {
             let users = self.login_pick.iter().flat_map(|p| p.users.iter());
             let all = users
@@ -2134,6 +2264,7 @@ impl App {
             ("Instancia: logs on/off", Cmd::InstLogs),
             ("Instancia: alternar --dev=all", Cmd::InstDev),
             ("Instancia: abrir en el navegador", Cmd::InstOpen),
+            ("Instancia: conectar (entrar ya dentro)", Cmd::InstConnect),
             ("Módulos: instalar marcados", Cmd::ModInstall),
             ("Módulos: actualizar marcados", Cmd::ModUpdate),
             (
@@ -2380,6 +2511,7 @@ impl App {
             (Tab::Instance, KeyCode::Char('L')) => Cmd::InstLogs,
             (Tab::Instance, KeyCode::Char('v')) => Cmd::InstDev,
             (Tab::Instance, KeyCode::Char('o')) => Cmd::InstOpen,
+            (Tab::Instance, KeyCode::Char('c')) => Cmd::InstConnect,
             (Tab::Instance, KeyCode::Char('r')) => Cmd::Refresh,
             (Tab::Modules, KeyCode::Char('r')) => Cmd::Refresh,
             (Tab::Modules, KeyCode::Char(' ')) => Cmd::ModToggle,

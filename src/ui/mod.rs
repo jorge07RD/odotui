@@ -296,6 +296,7 @@ fn draw_footer(f: &mut Frame, row: Rect, app: &App, hits: &mut HitMap) {
             ("y", "copiar error"),
             ("/", "filtrar"),
             ("o", "abrir web"),
+            ("c", "conectar"),
         ],
         Tab::Modules => &[
             ("Espacio", "marcar"),
@@ -498,6 +499,10 @@ fn draw_palette(f: &mut Frame, app: &App, hits: &mut HitMap) {
         Line::styled(
             match (&app.login_pick, pal.users) {
                 _ if pal.dbs => " Correr Odoo solo con… ".to_string(),
+                _ if pal.connect => match &app.connect_pick {
+                    Some(pick) => format!(" Conectar a {}: ¿qué BD? ", pick.profile.name),
+                    None => " Conectar a… ".to_string(),
+                },
                 (Some(pick), true) => format!(" Conectar a {} como… ", pick.db),
                 _ => " Comandos ".to_string(),
             },

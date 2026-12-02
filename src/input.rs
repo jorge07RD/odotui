@@ -157,6 +157,8 @@ pub enum Cmd {
     InstLogs,
     InstDev,
     InstOpen,
+    /// «Conectar» al Odoo de este perfil: entra ya dentro de la BD.
+    InstConnect,
     /// BD anterior (-1) o siguiente (1) en Módulos.
     ModDb(i8),
     ModToggle,
@@ -199,6 +201,10 @@ pub enum Action {
     Cmd(Cmd),
     /// Abrir en el navegador el Odoo n.º tal de `App::running`.
     OpenRunning(usize),
+    /// «Conectar» al Odoo n.º tal de `App::running`: entra ya dentro de su BD.
+    ConnectRunning(usize),
+    /// Conectar a la BD n.º tal del selector (`App::connect_pick`).
+    ConnectDb(usize),
     /// Entrar como el usuario n.º tal del selector (`App::login_pick`).
     LoginAs(usize),
     /// Chip de Módulos: qué módulos ver.
