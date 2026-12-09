@@ -16,5 +16,6 @@ pub mod input;
 pub mod jobs;
 pub mod log;
 pub mod odoo;
+pub mod server;
 pub mod theme;
 pub mod ui;

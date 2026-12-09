@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use crate::config::{Mode, Profile};
+use crate::config::{Env, Mode, Profile, Server};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldKind {
@@ -47,6 +47,13 @@ pub enum Target {
     Rename(String),
     Neutralize(String),
     Backup(String),
+    /// Entorno del servidor: `None` = nuevo. Lleva los perfiles a elegir.
+    Env {
+        index: Option<usize>,
+        profiles: Vec<String>,
+    },
+    /// Ajustes del daemon (`[server]`).
+    Server,
 }
 
 #[derive(Debug, PartialEq)]
@@ -160,6 +167,105 @@ impl Form {
         Self::new(format!("Backup de {db}"), Target::Backup(db.into()), stash)
     }
 
+    /// Un entorno: qué BD de qué perfil, si se mantiene viva y qué rama sigue.
+    pub fn env(index: Option<usize>, e: &Env, profiles: Vec<String>, db: Option<&str>) -> Self {
+        let profile = if e.profile.is_empty() {
+            profiles.first().cloned().unwrap_or_default()
+        } else {
+            e.profile.clone()
+        };
+        let stash = HashMap::from([
+            ("name", e.name.clone()),
+            ("profile", profile),
+            (
+                "db",
+                if e.db.is_empty() {
+                    db.unwrap_or_default().to_string()
+                } else {
+                    e.db.clone()
+                },
+            ),
+            ("keep_alive", yes(e.keep_alive || index.is_none())),
+            ("branch", e.branch.clone()),
+            ("remote", e.remote.clone()),
+            ("repo", e.repo.clone()),
+            ("auto_deploy", yes(e.auto_deploy || index.is_none())),
+            ("tests", yes(e.tests)),
+            ("secret", e.secret.clone()),
+        ]);
+        let title = match index {
+            Some(_) => format!("Editar entorno {}", e.name),
+            None => "Nuevo entorno".into(),
+        };
+        Self::new(title, Target::Env { index, profiles }, stash)
+    }
+
+    pub fn server(s: &Server) -> Self {
+        let stash = HashMap::from([
+            ("port", s.port.to_string()),
+            ("interval", s.interval.to_string()),
+            ("bind", s.bind.clone()),
+            ("token", s.token.clone()),
+        ]);
+        Self::new("Ajustes del servidor".into(), Target::Server, stash)
+    }
+
+    /// El entorno que describe el formulario.
+    pub fn to_env(&self) -> Result<Env, String> {
+        let name = self.value("name");
+        if name.is_empty() {
+            return Err("el entorno necesita un nombre".into());
+        }
+        let db = self.value("db");
+        if db.is_empty() {
+            return Err("¿qué BD? (debe existir en el perfil)".into());
+        }
+        let branch = self.value("branch");
+        let auto = self.checked("auto_deploy");
+        if auto && branch.is_empty() {
+            return Err("para desplegar solo, indica la rama a seguir".into());
+        }
+        Ok(Env {
+            name,
+            profile: self.value("profile"),
+            db,
+            keep_alive: self.checked("keep_alive"),
+            branch,
+            remote: self.value("remote"),
+            repo: self.value("repo"),
+            auto_deploy: auto,
+            tests: self.checked("tests"),
+            secret: self.value("secret"),
+        })
+    }
+
+    /// Los ajustes del daemon (`web` lo conserva quien llama).
+    pub fn to_server(&self, web: bool) -> Result<Server, String> {
+        let num = |k: &str, def: u64| -> Result<u64, String> {
+            let v = self.value(k);
+            if v.is_empty() {
+                Ok(def)
+            } else {
+                v.parse().map_err(|_| format!("{k}: número inválido"))
+            }
+        };
+        let port = num("port", 8099)?;
+        if !(1..=65535).contains(&port) {
+            return Err("puerto inválido".into());
+        }
+        let s = Server {
+            web,
+            port: port as u16,
+            bind: self.value("bind"),
+            token: self.value("token"),
+            interval: num("interval", 30)?.max(5),
+        };
+        if !s.loopback() && s.token.is_empty() {
+            return Err("para escuchar fuera de esta máquina pon un token".into());
+        }
+        Ok(s)
+    }
+
     /// Reconstruye los campos según el destino (y el modo, en perfiles).
     fn relayout(&mut self) {
         use FieldKind::*;
@@ -262,6 +368,34 @@ impl Form {
                     "Password de admin",
                     "vacío = no cambiar",
                     Text,
+                ));
+            }
+            Target::Env { profiles, .. } => {
+                specs.push(("name", "Nombre", "testing, staging…", Text));
+                specs.push(("profile", "Perfil", "", Select(profiles.clone())));
+                specs.push(("db", "BD", "debe existir", Text));
+                specs.push((
+                    "keep_alive",
+                    "Mantener vivo",
+                    "si Odoo cae, levantarlo",
+                    Check,
+                ));
+                specs.push(("branch", "Rama", "vacía = sin despliegues", Text));
+                specs.push(("remote", "Remoto", "origin; vacío = rama local", Text));
+                specs.push(("repo", "Repositorio", "vacío = el de los addons", Text));
+                specs.push(("auto_deploy", "Desplegar solo", "al llegar commits", Check));
+                specs.push(("tests", "Correr tests", "de lo actualizado", Check));
+                specs.push(("secret", "Secreto webhook", "vacío = sin webhook", Password));
+            }
+            Target::Server => {
+                specs.push(("port", "Puerto web", "8099", Number));
+                specs.push(("interval", "Revisar ramas cada", "segundos", Number));
+                specs.push(("bind", "Escuchar en", "vacío = solo esta máquina", Text));
+                specs.push((
+                    "token",
+                    "Token",
+                    "obligatorio fuera de esta máquina",
+                    Password,
                 ));
             }
         }
@@ -504,6 +638,35 @@ mod tests {
         // En una casilla las letras no escriben nada.
         f.key(key(KeyCode::Char('x')));
         assert_eq!(f.fields[i].value, "1");
+    }
+
+    #[test]
+    fn env_form_round_trip() {
+        let profiles = vec!["dev".to_string(), "rd".to_string()];
+        let mut f = Form::env(None, &Env::default(), profiles, Some("acme_test"));
+        assert_eq!(f.value("profile"), "dev");
+        assert_eq!(f.value("db"), "acme_test");
+        assert!(f.checked("keep_alive") && f.checked("auto_deploy"));
+        assert!(f.to_env().unwrap_err().contains("nombre"));
+        f.paste("testing");
+        assert!(f.to_env().unwrap_err().contains("rama"), "auto sin rama");
+        let i = f.fields.iter().position(|x| x.key == "branch").unwrap();
+        f.focus_field(i);
+        f.paste("testing");
+        f.cycle(1, 1);
+        let e = f.to_env().unwrap();
+        assert_eq!((e.name.as_str(), e.profile.as_str()), ("testing", "rd"));
+        assert_eq!(e.target(), "testing");
+    }
+
+    #[test]
+    fn server_form_requires_token_outside() {
+        let mut f = Form::server(&Server::default());
+        assert_eq!(f.to_server(true).unwrap().port, 8099);
+        let i = f.fields.iter().position(|x| x.key == "bind").unwrap();
+        f.focus_field(i);
+        f.paste("0.0.0.0");
+        assert!(f.to_server(true).unwrap_err().contains("token"));
     }
 
     #[test]

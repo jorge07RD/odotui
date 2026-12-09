@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>odotui · servidor</title>
+<style>
+/* Data terminal (seed 1970321556), dark. La cara: cada cifra, commit y hora
+   en JetBrains Mono como en la terminal; la única línea de acento es el azul
+   tokyonight de la TUI.
+   Rejilla a 1440: 1440 − 55 (riel) − 2×32 (márgenes) = 1321 de lienzo.
+   Detalle: 3fr + 24 + 2fr = 778.2 + 24 + 518.8 = 1321. */
+@font-face { font-family: "Public Sans"; src: url("fonts/public-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+:root {
+  --ground: #171719; --surface: #131217; --raised: #212023; --border: #222224; --rule: #1b1a1f;
+  --control: #3a3a3e; --text: #ffffff; --muted: #8a8c92; --soft: #bdbdc0;
+  --accent: #7aa2f7;
+  --positive: #44a282; --negative: #e5566f; --warning: #d9a441;
+  --pill-positive-bg: #1b2828; --pill-positive-ink: #5fc39c;
+  --pill-negative-bg: #2c1a20; --pill-negative-ink: #e5566f;
+  --pill-warning-bg: #2a2416; --pill-warning-ink: #d9a441;
+  --pill-neutral-bg: #212023; --pill-neutral-ink: #bdbdc0;
+  --shadow: 0 12px 28px rgba(0,0,0,.2);
+  --radius-card: 6px; --radius-control: 999px;
+  --row: 42px; --rail: 55px; --gap: 24px; --pad: 32px; --control-h: 34px;
+  --fs-title: 26px; --fs-section: 20px; --fs-kpi: 20px; --fs-body: 13px; --fs-small: 12px;
+  --sans: "Public Sans", Inter, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--ground); color: var(--text); }
+body { font: 400 var(--fs-body)/20px var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.num, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.soft { color: var(--soft); }
+
+/* Riel */
+.rail { position: fixed; inset: 0 auto 0 0; width: var(--rail); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 6px; background: var(--ground); z-index: 5; }
+.mark { width: 30px; height: 30px; display: grid; place-items: center; margin-bottom: 18px; text-decoration: none; }
+.rail a.nav { position: relative; width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted);
+  border-radius: 6px; text-decoration: none; }
+.rail a.nav:hover { color: var(--text); background: var(--raised); }
+.rail a.nav[aria-current="page"] { color: var(--text); }
+.rail a.nav[aria-current="page"]::after { content: ""; position: absolute; right: -8px; top: 10px; bottom: 10px; width: 1px; background: var(--accent); }
+.rail .nav span { display: none; }
+.rail .sep { width: 20px; height: 1px; background: var(--border); margin: 8px 0; }
+.rail .bottom { margin-top: auto; }
+.tip { position: absolute; left: 48px; top: 50%; transform: translateY(-50%); background: var(--raised); color: var(--text);
+  padding: 4px 8px; border-radius: 4px; font-size: var(--fs-small); white-space: nowrap; pointer-events: none; opacity: 0;
+  box-shadow: var(--shadow); transition: opacity .12s; }
+.rail a.nav:hover .tip, .rail a.nav:focus-visible .tip { opacity: 1; }
+
+main { margin-left: var(--rail); padding: 28px var(--pad) 48px; min-height: 100vh; }
+.view[hidden] { display: none; }
+
+/* Fila del título */
+.titlerow { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap); margin-bottom: var(--gap); }
+h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.finding { margin: 6px 0 0; font-size: 14px; color: var(--soft); max-width: 880px; }
+.finding b { font-weight: 600; color: var(--text); }
+.finding .bad { color: var(--negative); }
+.finding .warn { color: var(--warning); }
+.fresh { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-small); white-space: nowrap; padding-top: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--positive); flex: none; }
+.dot.off { background: var(--control); }
+.dot.bad { background: var(--negative); }
+
+/* Paneles */
+.panel { background: var(--surface); border-radius: var(--radius-card); min-width: 0; }
+.panel > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px 12px; min-height: 56px; }
+.panel h2 { font-size: 16px; font-weight: 600; margin: 0; line-height: 24px; }
+.panel h2 .muted { font-weight: 400; }
+.section-title { font-size: var(--fs-section); font-weight: 400; color: var(--muted); margin: 40px 0 12px; }
+
+/* Botones: el primario invertido; el resto contorno */
+.btn { height: var(--control-h); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--control);
+  background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
+  transition: background .12s, border-color .12s, transform .06s; }
+.btn:hover { background: var(--raised); border-color: #55555a; }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--text); color: #000; border-color: var(--text); font-weight: 600; }
+.btn.primary:hover { background: #dcdcde; }
+.btn.small { height: 28px; padding: 0 11px; font-size: var(--fs-small); }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.actions { display: flex; gap: 8px; align-items: center; }
+
+/* Tablas */
+table { width: 100%; border-collapse: collapse; }
+th { font-weight: 400; font-size: var(--fs-small); color: var(--muted); text-align: left; padding: 0 12px 8px; white-space: nowrap; }
+td { padding: 0 12px; height: var(--row); border-top: 1px solid var(--rule); vertical-align: middle; }
+th:first-child, td:first-child { padding-left: 20px; }
+th:last-child, td:last-child { padding-right: 20px; }
+th.num, td.num { text-align: right; white-space: nowrap; }
+tbody tr { cursor: pointer; }
+tbody tr:hover td { background: #17161b; }
+.two { line-height: 18px; }
+.two small { display: block; color: var(--muted); font-size: var(--fs-small); }
+.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-commit { max-width: 260px; }
+.facts dd { white-space: nowrap; }
+.mob-state { display: none; }
+
+/* Selección: la línea de acento de 1px, del ancho de la etiqueta */
+.sel-label { position: relative; }
+tr[aria-selected="true"] .sel-label::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 1px; background: var(--accent); }
+tr[aria-selected="true"] td { background: #18171c; }
+
+/* Entornos */
+.envs td { height: 60px; }
+.env-name { font-weight: 600; font-size: 14px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: var(--fs-small);
+  font-weight: 500; white-space: nowrap; flex: none; }
+.pill.ok { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.bad { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
+.pill.warn { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.pill.off { background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
+.branch { color: var(--soft); white-space: nowrap; }
+
+/* La tira de builds: el historial de la rama de un vistazo */
+.strip { display: flex; gap: 3px; align-items: flex-end; height: 24px; }
+.strip i { width: 7px; height: 24px; border-radius: 1px; background: var(--control); display: block; flex: none; }
+.strip i.ok { background: var(--positive); }
+.strip i.warning { background: var(--warning); }
+.strip i.failed { background: var(--negative); }
+.strip i.running { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.strip i.base { background: var(--control); height: 12px; }
+.strip i.sel { outline: 1px solid var(--text); outline-offset: 1px; }
+.strip-sum { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; white-space: nowrap; }
+@keyframes pulse { 50% { opacity: .45; } }
+
+/* Casillas como texto: sí/no con la línea de acento cuando está activa */
+.toggle { background: none; border: 0; padding: 4px 0; cursor: pointer; color: var(--muted); font-size: var(--fs-small); position: relative; white-space: nowrap; }
+.toggle b { font-weight: 500; color: var(--soft); margin-left: 4px; }
+.toggle[aria-pressed="true"] { color: var(--text); }
+.toggle[aria-pressed="true"] b { color: var(--text); }
+.toggle[aria-pressed="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 1px; height: 1px; background: var(--accent); }
+.toggle:hover { color: var(--text); }
+.toggles { display: flex; gap: 14px; }
+
+/* Detalle */
+.detail { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--gap); margin-top: var(--gap); align-items: stretch; }
+.facts { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--rule); }
+.facts div { padding: 12px 20px 14px; }
+.facts div + div { border-left: 1px solid var(--rule); }
+.facts dt { font-size: var(--fs-small); color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-size: 15px; line-height: 22px; }
+/* Marca de estado: forma y color (ok círculo, avisos triángulo, falló cuadrado) */
+.mk { display: inline-block; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px; flex: none; }
+.mk.ok { background: var(--positive); border-radius: 50%; }
+.mk.warning { background: var(--warning); clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 9px; height: 9px; }
+.mk.failed { background: var(--negative); border-radius: 1px; }
+.mk.running { border: 1.5px solid var(--accent); border-radius: 50%; animation: pulse 1.2s ease-in-out infinite; }
+.mk.base { border: 1.5px solid var(--muted); border-radius: 50%; }
+
+.log { display: flex; flex-direction: column; min-height: 0; }
+.log pre { margin: 0; padding: 4px 20px 16px; font: 400 12px/19px var(--mono); color: var(--soft); overflow: auto; flex: 1 1 0;
+  min-height: 300px; white-space: pre-wrap; word-break: break-word; border-top: 1px solid var(--rule); padding-top: 12px; }
+.log pre .e { color: var(--negative); }
+.log pre .w { color: var(--warning); }
+.log pre .h { color: var(--text); }
+.log pre .k { color: var(--positive); }
+.log pre .mk { margin-right: 6px; vertical-align: 0; }
+.log .msg { padding: 0 20px 12px; color: var(--soft); font-size: var(--fs-small); }
+
+.empty { margin: 0 20px 20px; padding: 10px 14px; border: 1px dashed var(--control); border-radius: 8px; color: var(--soft); }
+.notice { margin: 0 0 var(--gap); padding: 10px 14px; border-radius: 6px; background: var(--pill-warning-bg); color: var(--pill-warning-ink); font-size: var(--fs-small); }
+
+/* Máquina */
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.daemonlog { margin: 0; padding: 12px 20px 16px; font: 400 12px/19px var(--mono); color: var(--soft); max-height: 420px; overflow: auto;
+  border-top: 1px solid var(--rule); white-space: pre-wrap; }
+
+/* Guía */
+.guide { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: var(--gap); align-items: start; }
+.flow { padding: 0 20px 20px; }
+.flow + .flow { border-top: 1px solid var(--rule); padding-top: 4px; }
+.flow h2 { font-size: 16px; font-weight: 600; margin: 16px 0 4px; }
+.flow p { margin: 0 0 10px; color: var(--soft); max-width: 720px; font-size: 14px; line-height: 22px; }
+.flow ol { margin: 0 0 10px; padding-left: 20px; max-width: 760px; }
+.flow li { margin: 4px 0; font-size: 14px; line-height: 22px; }
+.flow li::marker { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+pre.code { margin: 8px 0 12px; padding: 12px 14px; background: var(--ground); border-radius: 6px; font: 400 12.5px/20px var(--mono);
+  color: var(--soft); overflow-x: auto; }
+pre.code .c { color: var(--muted); }
+kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--raised); color: var(--text); white-space: nowrap; }
+code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+.keys td { height: 36px; cursor: default; }
+.keys tbody tr:hover td { background: none; }
+.keys td:first-child { width: 110px; }
+.pipeline { list-style: none; padding: 0 20px 18px; margin: 0; }
+.pipeline li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 7px 0; font-size: 13px; color: var(--soft); }
+.pipeline li b { color: var(--text); font-weight: 500; display: block; }
+.pipeline .glyph { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; margin-top: 7px; }
+.sticky { position: sticky; top: 24px; display: grid; gap: var(--gap); }
+
+/* Aviso de acciones */
+.toast { position: fixed; right: 24px; bottom: 24px; background: var(--raised); color: var(--text); padding: 10px 14px; border-radius: 6px;
+  box-shadow: var(--shadow); max-width: 420px; font-size: 13px; opacity: 0; transform: translateY(6px); transition: opacity .15s, transform .15s; z-index: 10; }
+.toast.on { opacity: 1; transform: none; }
+.toast.bad { color: var(--pill-negative-ink); }
+
+/* Tableta: la tabla de entornos esconde columnas secundarias en sublíneas */
+.scroll { overflow-x: auto; }
+@media (max-width: 1100px) {
+  .detail, .guide, .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .log pre { flex: 1 1 auto; max-height: 460px; }
+}
+@media (max-width: 900px) {
+  .facts { grid-template-columns: repeat(3, 1fr); }
+  .facts div:nth-child(4) { border-left: 0; }
+  .facts div:nth-child(n+4) { border-top: 1px solid var(--rule); }
+  .col-deployed, .col-toggles, .col-mods { display: none; }
+}
+@media (max-width: 900px) {
+  .col-branch, .col-trigger { display: none; }
+  .sticky { position: static; }
+}
+/* Teléfono: el riel pasa a barra inferior; las tablas, a filas de dos líneas */
+@media (max-width: 640px) {
+  :root { --pad: 16px; }
+  .rail { inset: auto 0 0 0; width: auto; height: 60px; flex-direction: row; justify-content: space-around; padding: 0 8px;
+    border-right: 0; border-top: 1px solid var(--border); }
+  .mark, .rail .sep, .tip { display: none; }
+  .rail .bottom { margin-top: 0; }
+  .rail a.nav { width: auto; height: 52px; padding: 0 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .rail .nav span { display: block; font-size: 11px; }
+  .rail a.nav[aria-current="page"]::after { right: 10px; left: 10px; top: auto; bottom: 4px; width: auto; height: 1px; }
+  main { margin-left: 0; padding: 20px var(--pad) 88px; }
+  h1 { font-size: 22px; }
+  .titlerow { flex-direction: column; gap: 8px; }
+  .col-branch, .col-builds, .col-trigger, .col-mods, .col-when, .col-odoo { display: none; }
+  .mob-state { display: inline-block; margin-left: 8px; vertical-align: 1px; }
+  .col-commit { max-width: 150px; }
+  .facts { grid-template-columns: 1fr 1fr; }
+  .facts div:nth-child(odd) { border-left: 0; }
+  .facts div:nth-child(even) { border-left: 1px solid var(--rule); }
+  .facts div:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .facts div:last-child { grid-column: 1 / -1; }
+  .panel > header { flex-wrap: wrap; }
+  td .actions .btn.build:not(.primary) { display: none; }
+  .facts dd { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<nav class="rail" aria-label="odotui">
+  <a class="mark" href="#entornos" aria-label="odotui">
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 18.5 10 10 18.5 1.5 10Z" fill="#7aa2f7"/><path d="M10 6.2 13.8 10 10 13.8 6.2 10Z" fill="#171719"/></svg>
+  </a>
+  <a class="nav" href="#entornos" data-view="entornos" aria-label="Entornos">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+    <span>Entornos</span><em class="tip" role="tooltip">Entornos</em>
+  </a>
+  <a class="nav" href="#maquina" data-view="maquina" aria-label="Máquina">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+    <span>Máquina</span><em class="tip" role="tooltip">Odoo en esta máquina</em>
+  </a>
+  <div class="sep" aria-hidden="true"></div>
+  <a class="nav" href="#guia" data-view="guia" aria-label="Guía">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20"/></svg>
+    <span>Guía</span><em class="tip" role="tooltip">El mejor uso de odotui</em>
+  </a>
+</nav>
+
+<main>
+  <!-- Entornos -->
+  <section class="view" id="view-entornos" aria-labelledby="t-entornos">
+    <div class="titlerow">
+      <div>
+        <h1 id="t-entornos">Entornos</h1>
+        <p class="finding" id="finding">Leyendo el estado del daemon…</p>
+      </div>
+      <div class="fresh" id="fresh"><span class="dot off"></span><span>conectando</span></div>
+    </div>
+    <div id="demo-note" class="notice" hidden>Datos de ejemplo: esta página no está servida por <code>odotui daemon</code>. Enciéndelo en la pestaña Servidor de la TUI (<kbd>D</kbd>) y ábrela desde allí (<kbd>W</kbd>).</div>
+
+    <div class="panel">
+      <header>
+        <h2>Entornos <span class="muted num" id="env-count"></span></h2>
+        <span class="muted" style="font-size:12px">Una BD de un perfil que el daemon cuida, como una rama de Odoo.sh</span>
+      </header>
+      <div class="scroll"><table class="envs" aria-label="Entornos">
+        <thead><tr>
+          <th>Entorno</th><th class="col-odoo">Odoo</th><th class="col-branch">Rama</th><th class="col-deployed">Desplegado</th>
+          <th class="col-builds">Builds</th><th class="col-toggles">Cuidados</th><th class="num">Acciones</th>
+        </tr></thead>
+        <tbody id="env-rows"></tbody>
+      </table></div>
+      <div id="env-empty" class="empty" hidden>Todavía no hay entornos. Créalos en la TUI: pestaña Servidor (<kbd>6</kbd>), <kbd>a</kbd> Nuevo entorno.</div>
+    </div>
+
+    <div class="detail" id="detail">
+      <div class="panel">
+        <header>
+          <h2 id="builds-title">Builds</h2>
+          <div class="actions" id="builds-actions"></div>
+        </header>
+        <dl class="facts" id="facts"></dl>
+        <div class="scroll"><table aria-label="Builds">
+          <thead><tr>
+            <th>Build</th><th>Commit</th><th class="col-mods">Módulos</th>
+            <th class="num">Duración</th><th class="num col-when">Cuándo</th>
+          </tr></thead>
+          <tbody id="build-rows"></tbody>
+        </table></div>
+        <div id="builds-empty" class="empty" hidden></div>
+      </div>
+      <div class="panel log">
+        <header><h2 id="log-title">Log del build</h2><span class="muted num" id="log-count"></span></header>
+        <div class="msg" id="log-msg"></div>
+        <pre id="log" aria-live="polite"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Máquina -->
+  <section class="view" id="view-maquina" aria-labelledby="t-maquina" hidden>
+    <div class="titlerow">
+      <div>
+        <h1 id="t-maquina">Odoo en esta máquina</h1>
+        <p class="finding" id="m-finding">—</p>
+      </div>
+      <div class="fresh" id="m-fresh"></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <header><h2>Corriendo <span class="muted num" id="run-count"></span></h2><span class="muted" style="font-size:12px">de cualquier perfil o lanzados fuera de odotui</span></header>
+        <table aria-label="Odoo corriendo">
+          <thead><tr><th>Quién</th><th>Base de datos</th><th class="num">Puerto</th><th class="num">Abrir</th></tr></thead>
+          <tbody id="run-rows"></tbody>
+        </table>
+        <div id="run-empty" class="empty" hidden>Ningún Odoo corriendo. Los entornos con «Mantener vivo» se levantan solos en unos segundos.</div>
+      </div>
+      <div class="panel">
+        <header><h2>Perfiles <span class="muted num" id="prof-count"></span></h2><span class="muted" style="font-size:12px">se editan en la TUI, pestaña Perfiles</span></header>
+        <table aria-label="Perfiles">
+          <thead><tr><th>Perfil</th><th>Modo</th><th class="num">URL</th></tr></thead>
+          <tbody id="prof-rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <h2 class="section-title">Log del daemon</h2>
+    <div class="panel">
+      <header><h2>Lo que hizo el daemon</h2><span class="muted mono" style="font-size:12px">~/.local/state/odotui/server/daemon.log</span></header>
+      <pre class="daemonlog" id="daemonlog">—</pre>
+    </div>
+  </section>
+
+  <!-- Guía -->
+  <section class="view" id="view-guia" aria-labelledby="t-guia" hidden>
+    <div class="titlerow">
+      <div>
+        <h1 id="t-guia">El mejor uso de odotui</h1>
+        <p class="finding">Odoo.sh en tu máquina: copias de producción neutralizadas, ramas que se despliegan solas y una IA que trabaja a la vista.</p>
+      </div>
+    </div>
+    <div class="guide">
+      <div class="panel">
+        <article class="flow">
+          <h2>Probar con una copia de producción</h2>
+          <p>El backup de Odoo.sh o del gestor de bases de datos se restaura neutralizado: sin crons, sin correo saliente, sin pagos, y con <code>admin</code>/<code>admin</code>.</p>
+          <ol>
+            <li>Deja el <code>.zip</code> en la carpeta de backups del perfil.</li>
+            <li>En la TUI, <kbd>2</kbd> Restaurar → elige el backup → <kbd>Enter</kbd>. La barra de progreso es real y se puede cancelar con <kbd>X</kbd>.</li>
+            <li>En <kbd>1</kbd> BDs, <kbd>o</kbd> abre Odoo ya dentro como administrador; <kbd>O</kbd> deja elegir el usuario. No toca contraseñas.</li>
+            <li>Antes de algo arriesgado, <kbd>b</kbd> hace un backup; <kbd>c</kbd> duplica la BD con su filestore.</li>
+          </ol>
+        </article>
+        <article class="flow">
+          <h2>Una rama testing que se despliega sola</h2>
+          <p>Como en Odoo.sh: subes a la rama y el entorno trae el código, actualiza los módulos que cambiaron y reinicia Odoo. Usa una carpeta solo para el entorno, para que el build no pise tu trabajo.</p>
+          <pre class="code"><span class="c"># una carpeta de trabajo dedicada a la rama testing</span>
+git worktree add ../mi-proyecto-testing testing</pre>
+          <ol>
+            <li>Crea un perfil cuyos addons propios (en esta máquina) apunten a esa carpeta, o pon la ruta en <code>repo</code> del entorno.</li>
+            <li>Restaura o duplica la BD del entorno, por ejemplo <code>rd_testing</code>.</li>
+            <li>Pestaña <kbd>6</kbd> Servidor → <kbd>a</kbd> Nuevo entorno: perfil, BD, rama <code>testing</code>, remoto <code>origin</code>, «Desplegar solo».</li>
+            <li><kbd>D</kbd> enciende el daemon. El primer vistazo anota la línea base; desde ahí cada commit nuevo es un build.</li>
+          </ol>
+          <pre class="code">git push origin testing   <span class="c"># en unos segundos: build en esta página y aviso en el escritorio</span></pre>
+          <p>Sin remoto (<code>remote</code> vacío), cada commit en la rama local despliega. <kbd>b</kbd> en la TUI o «Build» aquí fuerzan uno aunque no haya commits nuevos: actualizan todos los addons propios instalados.</p>
+        </article>
+        <article class="flow">
+          <h2>Una BD de pruebas siempre encendida</h2>
+          <p>«Mantener vivo» mira el Odoo del entorno cada 20 segundos y lo levanta si se cayó: el contenedor en docker o <code>odoo-bin</code> solo con esa BD en local. Si falla, espera cada vez más, hasta 10 minutos.</p>
+          <ol>
+            <li>En el entorno, <kbd>m</kbd> en la TUI o la casilla «Vivo» en esta página.</li>
+            <li>El daemon sobrevive a la TUI: ciérrala y el entorno sigue cuidado.</li>
+          </ol>
+        </article>
+        <article class="flow">
+          <h2>Builds desde GitHub o GitLab</h2>
+          <p>El daemon revisa las ramas cada pocos segundos, así que no hace falta. Si quieres el build al instante, ponle un secreto al entorno y apunta el webhook a <code id="hook-url">http://tu-maquina:8099/hook/testing</code>.</p>
+          <ol>
+            <li>Escuchar fuera de esta máquina exige token: en Servidor, <kbd>c</kbd> Ajustes → «Escuchar en» <code>0.0.0.0</code> y un token.</li>
+            <li>GitHub firma con <code>X-Hub-Signature-256</code>, GitLab manda <code>X-Gitlab-Token</code>; los dos se validan con el secreto. Un push a otra rama se ignora.</li>
+          </ol>
+        </article>
+        <article class="flow">
+          <h2>Una IA que trabaja a la vista</h2>
+          <p>odotui es también un servidor MCP. Si la TUI está abierta, cada herramienta corre dentro de ella: ves la restauración, la actualización o los tests en vivo, y el mismo traceback que recibe la IA.</p>
+          <pre class="code">claude mcp add odotui -- odotui mcp</pre>
+          <p>El ciclo que sigue: entender (<code>describe_model</code>, <code>get_view</code>) → editar → <code>update_modules</code> → <code>run_tests</code> → <code>read_logs</code> si algo falla.</p>
+        </article>
+      </div>
+      <div class="sticky">
+        <div class="panel">
+          <header><h2>Qué hace cada build</h2></header>
+          <ul class="pipeline">
+            <li><span class="glyph" aria-hidden="true"></span><span><b>Trae la rama</b><code>git fetch</code> y <code>merge --ff-only</code>; nunca pisa cambios sin commit.</span></li>
+            <li><span class="glyph" aria-hidden="true"></span><span><b>Ve qué cambió</b>los archivos entre lo desplegado y la punta, agrupados por addon.</span></li>
+            <li><span class="glyph" aria-hidden="true"></span><span><b>Actualiza</b><code>-u</code> solo de los addons instalados en la BD del entorno.</span></li>
+            <li><span class="glyph" aria-hidden="true"></span><span><b>Reinicia</b>Odoo, para cargar el Python nuevo.</span></li>
+            <li><span class="glyph" aria-hidden="true"></span><span><b>Prueba</b>los tests de lo actualizado, si el entorno los pide.</span></li>
+          </ul>
+        </div>
+        <div class="panel">
+          <header><h2>Atajos de la pestaña Servidor</h2></header>
+          <table class="keys" aria-label="Atajos">
+            <tbody>
+              <tr><td><kbd>D</kbd></td><td>encender o apagar el daemon</td></tr>
+              <tr><td><kbd>w</kbd> <kbd>W</kbd></td><td>página web sí/no · abrirla</td></tr>
+              <tr><td><kbd>a</kbd> <kbd>e</kbd></td><td>nuevo entorno · editarlo</td></tr>
+              <tr><td><kbd>b</kbd></td><td>build ahora</td></tr>
+              <tr><td><kbd>m</kbd> <kbd>g</kbd></td><td>mantener vivo · desplegar solo</td></tr>
+              <tr><td><kbd>o</kbd></td><td>entrar en Odoo como admin</td></tr>
+              <tr><td><kbd>c</kbd></td><td>puerto, intervalo, token</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+// ── Datos de ejemplo: solo cuando la página no la sirve el daemon ──────────
+const DEMO = (() => {
+  const now = new Date("2026-12-09T10:42:05-04:00");
+  const at = (min) => new Date(now - min * 60000).toISOString();
+  const b = (id, min, trigger, commit, subject, status, message, modules, secs, restarted = true) =>
+    ({ id, at: at(min), trigger, commit, from: trigger === "base" ? null : "x", author: "jorge", subject, status, message, modules, restarted, secs });
+  const testing = [
+    b(14, 6, "push", "9f3c2a17e4", "fix(e-CF): firma XML con el certificado nuevo", "ok", "l10n_do_ecf actualizado(s) · tests de l10n_do_ecf: OK", ["l10n_do_ecf"], 48),
+    b(13, 58, "push", "41ab90c2d8", "feat: reporte 606 de compras", "warning", "l10n_do_reports actualizado(s) con 1 error(es) en el log", ["l10n_do_reports"], 63),
+    b(12, 190, "manual", "7d02e6b1aa", "feat: reporte 606 de compras (borrador)", "ok", "l10n_do_ecf, l10n_do_reports actualizado(s)", ["l10n_do_ecf", "l10n_do_reports"], 81),
+    b(11, 205, "push", "7d02e6b1aa", "feat: reporte 606 de compras (borrador)", "failed", "la carpeta tiene cambios sin commit; el build no los pisa", [], 1, false),
+    b(10, 1440, "push", "c81f44e09b", "chore: ITBIS 18 % en las posiciones fiscales", "ok", "l10n_do actualizado(s)", ["l10n_do"], 37),
+    b(9, 1500, "webhook", "e09b2d7c11", "fix: secuencia de NCF por diario", "ok", "l10n_do actualizado(s)", ["l10n_do"], 35),
+    b(8, 2900, "push", "aa71f3c9e0", "feat: comprobante fiscal B15", "ok", "l10n_do actualizado(s)", ["l10n_do"], 41),
+    b(7, 3100, "push", "5c9e10ab72", "docs: README del módulo", "ok", "ningún addon cambió", [], 4, false),
+    b(1, 4300, "base", "b62d0f9a31", "chore: estructura inicial", "ok", "línea base: desde aquí se despliega cada commit nuevo", [], 0, false),
+  ];
+  const staging = [
+    b(5, 1460, "manual", "c81f44e09b", "chore: ITBIS 18 % en las posiciones fiscales", "ok", "l10n_do, nomina_rd actualizado(s)", ["l10n_do", "nomina_rd"], 92),
+    b(4, 4400, "manual", "e09b2d7c11", "fix: TSS con el tope de 2026", "ok", "nomina_rd actualizado(s)", ["nomina_rd"], 55),
+    b(1, 9000, "base", "aa01b2c3d4", "feat: nómina quincenal", "ok", "línea base: desde aquí se despliega cada commit nuevo", [], 0, false),
+  ];
+  const log = {
+    "testing:14": [
+      "▶ build #14 de «testing» (push) · origin/testing · 9f3c2a1 fix(e-CF): firma XML con el certificado nuevo",
+      "$ git merge --ff-only origin/testing",
+      "· 3 archivo(s) cambiado(s) entre 41ab90c y 9f3c2a1",
+      "▶ actualizando l10n_do_ecf",
+      "$ docker exec odoord-odoo odoo --db_host db --db_port 5432 --db_user odoo -d rd_testing -u l10n_do_ecf --stop-after-init --no-http",
+      "2026-12-09 14:41:20,118 1 INFO rd_testing odoo.modules.loading: loading 87 modules...",
+      "2026-12-09 14:41:24,902 1 INFO rd_testing odoo.modules.loading: Loading module l10n_do_ecf (87/87)",
+      "2026-12-09 14:41:27,350 1 INFO rd_testing odoo.modules.registry: module l10n_do_ecf: creating or updating database tables",
+      "2026-12-09 14:41:31,664 1 INFO rd_testing odoo.modules.loading: 87 modules loaded in 11.21s, 1204 queries",
+      "▶ reiniciando Odoo",
+      "$ docker restart odoord-odoo",
+      "▶ tests",
+      "2026-12-09 14:41:58,201 1 INFO rd_testing odoo.tests.stats: l10n_do_ecf: 14 tests 3.08s 512 queries",
+      "2026-12-09 14:41:58,203 1 INFO rd_testing odoo.tests.result: 0 failed, 0 error(s) of 14 tests when loading database 'rd_testing'",
+      "\u2713 l10n_do_ecf actualizado(s) · tests de l10n_do_ecf: OK (48 s)",
+    ],
+  };
+  return {
+    now: now.toISOString(), version: "0.3.0",
+    daemon: { pid: 48213, started: at(260), web: "http://localhost:8099", interval: 30 },
+    envs: [
+      { name: "testing", profile: "odoo19-rd", db: "rd_testing", mode: "docker", odoo_url: "http://localhost:8021",
+        keep_alive: true, auto_deploy: true, tests: true, branch: "testing", remote: "origin", target: "origin/testing", hook: true,
+        status: { odoo: "running", deployed: "9f3c2a17e4", pending: null, building: false, checked: at(0.2), alive_note: null, error: null },
+        builds: testing },
+      { name: "staging", profile: "odoo19-nomina", db: "nomina_staging", mode: "docker", odoo_url: "http://localhost:8020",
+        keep_alive: true, auto_deploy: false, tests: false, branch: "staging", remote: "origin", target: "origin/staging", hook: false,
+        status: { odoo: "running", deployed: "c81f44e09b", pending: "f4e1aa0237", building: false, checked: at(0.3), alive_note: null, error: null },
+        builds: staging },
+      { name: "demo-cliente", profile: "odoo17-dev", db: "odotui_demo", mode: "docker", odoo_url: "http://localhost:8069",
+        keep_alive: true, auto_deploy: false, tests: false, branch: "", remote: "", target: "", hook: false,
+        status: { odoo: "running", deployed: null, pending: null, building: false, checked: null, alive_note: "Odoo estaba «exited»: levantado a las 09:17", error: null },
+        builds: [] },
+    ],
+    running: [
+      { pid: null, container: "odoord-odoo", profile: "odoo19-rd", managed: true, port: 8021, db: null, dev: false },
+      { pid: null, container: "nominard-odoo", profile: "odoo19-nomina", managed: true, port: 8020, db: null, dev: false },
+      { pid: null, container: "odotui-odoo", profile: "odoo17-dev", managed: true, port: 8069, db: null, dev: false },
+      { pid: 91822, container: null, profile: null, managed: false, port: 8075, db: "pruebas_pos", dev: true },
+    ],
+    profiles: [
+      { name: "odoo17-dev", mode: "docker", url: "http://localhost:8069" },
+      { name: "odoo19-flex", mode: "docker", url: "http://localhost:8019" },
+      { name: "odoo19-nomina", mode: "docker", url: "http://localhost:8020" },
+      { name: "odoo19-rd", mode: "docker", url: "http://localhost:8021" },
+    ],
+    _log: log,
+    _daemonlog: [
+      "2026-12-09 06:22:11 daemon iniciado (pid 48213) con /home/jorge/.config/odotui/config.toml",
+      "2026-12-09 06:22:11 web en http://localhost:8099",
+      "2026-12-09 09:17:40 demo-cliente: Odoo estaba «exited»: levantado a las 09:17",
+      "2026-12-09 07:30:40 testing: build pedido (manual)",
+      "2026-12-09 07:32:01 testing: build #12 ok: l10n_do_ecf, l10n_do_reports actualizado(s)",
+      "2026-12-09 09:44:03 testing: build #13 con avisos: l10n_do_reports actualizado(s) con 1 error(es) en el log",
+      "2026-12-09 10:36:51 testing: build #14 ok: l10n_do_ecf actualizado(s) · tests de l10n_do_ecf: OK",
+    ],
+  };
+})();
+
+// ── Utilidades ────────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
+  return el;
+}
+const short = (c) => (c || "").slice(0, 7);
+let NOW = new Date();
+function ago(iso) {
+  if (!iso) return "—";
+  const s = Math.max(0, Math.round((NOW - new Date(iso)) / 1000));
+  if (s < 60) return "ahora";
+  if (s < 3600) return `hace ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
+  if (s < 172800) return "ayer";
+  return `hace ${Math.floor(s / 86400)} d`;
+}
+const hhmm = (iso) => iso ? new Date(iso).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "—";
+const mark = (k) => h("span", { class: `mk ${k}`, "aria-hidden": "true" });
+const LABEL = { ok: "ok", warning: "con avisos", failed: "falló", running: "en curso" };
+const TRIGGER = { push: "push", manual: "a mano", webhook: "webhook", base: "línea base" };
+const kind = (b) => b.trigger === "base" ? "base" : b.status;
+function dur(s) {
+  if (s == null) return "—";
+  if (s < 60) return `${s} s`;
+  return `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, "0")} s`;
+}
+let toastTimer;
+function toast(msg, bad) {
+  const t = $("toast");
+  t.textContent = msg; t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "toast", 4200);
+}
+
+// ── Estado ────────────────────────────────────────────────────────────────
+let S = null, demo = false, lastOk = null, failed = false;
+let selEnv = localStorage.getItem("odotui.env"), selBuild = null, logKey = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "X-Odotui": "1", ...(opts.headers || {}) }, cache: "no-store" });
+  const ct = r.headers.get("content-type") || "";
+  if (!ct.includes("json")) throw new Error(`respuesta inesperada (${r.status})`);
+  const j = await r.json();
+  if (!r.ok || j.ok === false) throw new Error(j.error || `error ${r.status}`);
+  return j;
+}
+
+async function load() {
+  if (demo) return render();
+  try {
+    const j = await api("/api/state");
+    if (!j.daemon) throw new Error("sin daemon");
+    S = j; lastOk = new Date(); failed = false;
+  } catch (e) {
+    if (!S) { demo = true; S = DEMO; $("demo-note").hidden = false; }
+    else failed = true;
+  }
+  render();
+}
+
+function currentEnv() {
+  if (!S || !S.envs.length) return null;
+  return S.envs.find((e) => e.name === selEnv) || S.envs[0];
+}
+
+function finding() {
+  const p = $("finding"); p.textContent = "";
+  if (!S.envs.length) { p.textContent = "Sin entornos todavía: créalos en la pestaña Servidor de la TUI."; return; }
+  const latestBad = S.envs.map((e) => [e, e.builds[0]]).find(([, b]) => b && (b.status === "failed" || b.status === "warning") && b.trigger !== "base");
+  const running = S.envs.find((e) => e.status.building);
+  const down = S.envs.find((e) => e.keep_alive && e.status.odoo && e.status.odoo !== "running");
+  const pending = S.envs.find((e) => e.status.pending && !e.auto_deploy);
+  const alive = S.envs.filter((e) => e.status.odoo === "running").length;
+  if (running) {
+    p.append(h("b", {}, running.name), ": build en curso de ", h("span", { class: "num" }, short(running.builds[0]?.commit)), ".");
+  } else if (latestBad && latestBad[1].status === "failed") {
+    const [e, b] = latestBad;
+    p.append(h("b", {}, e.name), ": ", h("span", { class: "bad" }, `el build #${b.id} falló ${ago(b.at)}`), `: ${b.message}.`);
+  } else if (down) {
+    p.append(h("b", {}, down.name), ": ", h("span", { class: "bad" }, `Odoo está «${down.status.odoo}»`), "; el daemon lo levanta en unos segundos.");
+  } else if (pending) {
+    p.append(h("b", {}, pending.name), ": ", h("span", { class: "warn" }, `commit nuevo sin desplegar (${short(pending.status.pending)})`), ". «Desplegar solo» está apagado: usa Build.");
+  } else if (latestBad) {
+    const [e, b] = latestBad;
+    p.append(h("b", {}, e.name), ": ", h("span", { class: "warn" }, `el build #${b.id} terminó con avisos`), ` ${ago(b.at)}: ${b.message}.`);
+  } else {
+    p.append(`Todo al día: ${alive} de ${S.envs.length} entornos con Odoo corriendo y cada rama desplegada.`);
+  }
+}
+
+function fresh(el) {
+  el.textContent = "";
+  if (demo) { el.append(h("span", { class: "dot off" }), h("span", {}, "ejemplo")); return; }
+  if (failed) {
+    el.append(h("span", { class: "dot bad" }), h("span", {}, "sin respuesta del daemon · último dato "), h("span", { class: "num" }, hhmm(lastOk && lastOk.toISOString())),
+      h("button", { class: "btn small", onclick: load }, "Reintentar"));
+    return;
+  }
+  el.append(h("span", { class: "dot" }), h("span", {}, "en vivo · "), h("span", { class: "num" }, hhmm(S.now)),
+    h("span", { class: "muted" }, ` · daemon pid `), h("span", { class: "num" }, S.daemon.pid));
+}
+
+// El build que dejó en la BD lo que corre ahora: lo decide el daemon.
+const deployedBuild = (e) => e.status.deployed ? e.builds.find((b) => b.commit === e.status.deployed && b.status !== "running") || null : null;
+
+function odooPill(e) {
+  const st = e.status.odoo;
+  if (!st) return h("span", { class: "pill off" }, "—");
+  if (st === "running") return h("span", { class: "pill ok" }, "corriendo");
+  return h("span", { class: "pill bad" }, st);
+}
+
+function strip(e, mark) {
+  const last = e.builds.slice(0, 16).reverse();
+  return h("div", { class: "strip", "aria-hidden": "true" },
+    last.map((b) => h("i", { class: kind(b) + (mark && b.id === selBuild ? " sel" : ""), title: `#${b.id} ${LABEL[b.status] || ""} · ${short(b.commit)} ${b.subject}` })));
+}
+function stripSummary(e) {
+  const real = e.builds.filter((b) => b.trigger !== "base");
+  if (!e.branch) return "sin rama";
+  if (!real.length) return e.builds.length ? "solo la línea base" : "sin builds";
+  const c = (s) => real.filter((b) => b.status === s).length;
+  const parts = [`${real.length} ${real.length === 1 ? "build" : "builds"}`, `${c("ok")} ok`];
+  if (c("warning")) parts.push(`${c("warning")} con avisos`);
+  if (c("failed")) parts.push(`${c("failed")} falló`);
+  return parts.join(" · ");
+}
+
+async function act(e, action, label) {
+  if (demo) return toast(`Ejemplo: «${label}» lo haría el daemon sobre ${e.name}.`);
+  let win = null;
+  if (action === "login") win = window.open("about:blank", "_blank");
+  try {
+    const j = await api(`/api/env/${encodeURIComponent(e.name)}/${action}`, { method: "POST" });
+    if (action === "login") {
+      if (win && j.url) win.location = j.url; else if (j.url) location.href = j.url;
+      toast(`Entrando en ${e.db} como administrador.`);
+    } else if ("on" in j) {
+      toast(`${e.name}: ${label} ${j.on ? "sí" : "no"}.`);
+    } else toast(j.message || `${label}: hecho.`);
+    setTimeout(load, 400);
+  } catch (err) {
+    if (win) win.close();
+    toast(`${label}: ${err.message}`, true);
+  }
+}
+
+function toggle(e, field, label) {
+  return h("button", { class: "toggle", "aria-pressed": String(!!e[field]), title: `${label}: ${e[field] ? "sí" : "no"}`,
+    onclick: (ev) => { ev.stopPropagation(); act(e, field, label); } }, label, h("b", {}, e[field] ? "sí" : "no"));
+}
+
+function renderEnvs() {
+  const tb = $("env-rows"); tb.textContent = "";
+  $("env-count").textContent = S.envs.length;
+  $("env-empty").hidden = S.envs.length > 0;
+  $("env-rows").closest("table").hidden = S.envs.length === 0;
+  $("detail").hidden = S.envs.length === 0;
+  const cur = currentEnv();
+  for (const e of S.envs) {
+    const dep = deployedBuild(e);
+    const tr = h("tr", { "aria-selected": String(cur && cur.name === e.name), tabindex: "0",
+      onclick: () => { selEnv = e.name; localStorage.setItem("odotui.env", e.name); selBuild = null; render(); },
+      onkeydown: (ev) => { if (ev.key === "Enter") ev.currentTarget.click(); } },
+      h("td", { class: "two" }, h("span", { class: "env-name sel-label" }, e.name), h("span", { class: "mob-state" }, odooPill(e)), h("small", {}, `${e.profile} · BD `, h("span", { class: "mono" }, e.db))),
+      h("td", { class: "col-odoo" }, odooPill(e), e.status.alive_note ? h("small", { class: "muted", style: "display:block;font-size:12px;margin-top:3px" }, e.status.alive_note.replace("Odoo estaba", "estaba")) : null),
+      h("td", { class: "col-branch" }, e.branch ? h("span", { class: "mono branch" }, "⇡ " + e.target) : h("span", { class: "muted" }, "—")),
+      h("td", { class: "col-deployed two", style: "max-width:300px" },
+        dep ? [h("span", { class: "mono" }, short(dep.commit)), h("small", { class: "ell" }, dep.subject)] : h("span", { class: "muted" }, "—"),
+        e.status.pending ? h("small", { style: "color:var(--warning)" }, "⇡ nuevo ", h("span", { class: "mono" }, short(e.status.pending))) : null),
+      h("td", { class: "col-builds" }, e.branch ? [strip(e, false), h("div", { class: "strip-sum" }, stripSummary(e))] : h("span", { class: "muted" }, "sin rama")),
+      h("td", { class: "col-toggles" }, h("div", { class: "toggles" },
+        toggle(e, "keep_alive", "Vivo"), e.branch ? toggle(e, "auto_deploy", "Auto") : null, e.branch ? toggle(e, "tests", "Tests") : null)),
+      h("td", { class: "num" }, h("div", { class: "actions", style: "justify-content:flex-end" },
+        e.branch ? h("button", { class: "btn small build" + (e.status.pending || e.builds[0]?.status === "failed" ? " primary" : ""), disabled: e.status.building || null,
+          onclick: (ev) => { ev.stopPropagation(); act(e, "deploy", "Build"); } }, e.status.building ? "En curso" : "Build") : null,
+        h("button", { class: "btn small", onclick: (ev) => { ev.stopPropagation(); act(e, "login", "Entrar"); } }, "Entrar"))),
+    );
+    tb.append(tr);
+  }
+}
+
+function renderDetail() {
+  const e = currentEnv();
+  if (!e) return;
+  $("builds-title").textContent = "";
+  $("builds-title").append(`Builds de ${e.name} `, h("span", { class: "muted num" }, e.builds.length || ""));
+  const acts = $("builds-actions"); acts.textContent = "";
+  acts.append(
+    h("button", { class: "btn small", onclick: () => act(e, "restart", "Reiniciar") }, "Reiniciar Odoo"),
+    e.branch ? h("button", { class: "btn small primary", disabled: e.status.building || null, onclick: () => act(e, "deploy", "Build") }, "Build ahora") : null,
+  );
+  const dep = deployedBuild(e);
+  const last = e.builds.find((b) => b.trigger !== "base");
+  const fact = (k, ...v) => h("div", {}, h("dt", {}, k), h("dd", {}, ...v));
+  const facts = $("facts"); facts.textContent = "";
+  facts.append(
+    fact("Odoo", e.status.odoo === "running" ? h("span", { style: "color:var(--positive)" }, "corriendo") : h("span", { style: e.status.odoo ? "color:var(--negative)" : "" }, e.status.odoo || "—"),
+      h("span", { class: "muted", style: "font-size:12px" }, e.odoo_url ? `  ${e.odoo_url.replace("http://", "")}` : "")),
+    fact("Desplegado", dep ? [h("span", { class: "num" }, short(dep.commit)), h("span", { class: "muted", style: "font-size:12px" }, `  ${ago(dep.at)}`)] : h("span", { class: "muted" }, "—")),
+    fact("Pendiente", e.status.pending ? h("span", { class: "num", style: "color:var(--warning)" }, short(e.status.pending)) : h("span", { class: "muted" }, "—")),
+    fact("Último build", last ? [mark(last.status), h("span", { class: "num" }, `#${last.id}`), h("span", { class: "muted", style: "font-size:12px" }, ` ${LABEL[last.status]}`), h("span", { class: "muted", style: "font-size:12px" }, `  ${dur(last.secs)}`)] : h("span", { class: "muted" }, "—")),
+    fact("Revisado", e.branch ? h("span", { class: "num" }, ago(e.status.checked)) : h("span", { class: "muted" }, "sin rama")),
+  );
+
+  const tb = $("build-rows"); tb.textContent = "";
+  const empty = $("builds-empty");
+  if (!e.builds.length) {
+    empty.hidden = false;
+    empty.textContent = e.branch ? "Sin builds todavía: el primer vistazo del daemon anota la línea base." : "Este entorno no sigue ninguna rama: solo se mantiene vivo. Ponle una en la TUI (e).";
+  } else empty.hidden = true;
+  tb.closest("table").hidden = !e.builds.length;
+  if (!e.builds.find((b) => b.id === selBuild)) selBuild = e.builds[0]?.id ?? null;
+  for (const b of e.builds.slice(0, 7)) {
+    const k = kind(b);
+    tb.append(h("tr", { "aria-selected": String(b.id === selBuild), tabindex: "0",
+      onclick: () => { selBuild = b.id; logKey = null; renderDetail(); loadLog(); },
+      onkeydown: (ev) => { if (ev.key === "Enter") ev.currentTarget.click(); } },
+      h("td", { style: "white-space:nowrap" }, mark(k), h("span", { class: "num sel-label" }, `#${b.id}`),
+        h("span", { class: "muted", style: "font-size:12px;margin-left:8px" }, b.trigger === "base" ? "base" : LABEL[b.status])),
+      h("td", { class: "two col-commit" }, h("span", { class: "mono" }, short(b.commit)), h("span", { class: "muted", style: "font-size:12px" }, ` · ${TRIGGER[b.trigger] || b.trigger}`), h("small", { class: "ell" }, b.subject || "—")),
+      h("td", { class: "col-mods ell", style: "max-width:150px" }, b.modules.length ? h("span", { class: "mono soft", style: "font-size:12px" }, b.modules.join(", ")) : h("span", { class: "muted" }, "—")),
+      h("td", { class: "num" }, b.trigger === "base" ? h("span", { class: "muted" }, "—") : dur(b.secs)),
+      h("td", { class: "num col-when muted" }, ago(b.at)),
+    ));
+  }
+  const b = e.builds.find((x) => x.id === selBuild);
+  $("log-title").textContent = b ? `Build #${b.id} · ${b.trigger === "base" ? "línea base" : LABEL[b.status]}` : "Log del build";
+  $("log-msg").textContent = b ? `${short(b.commit)} ${b.subject}${b.author ? " · " + b.author : ""}` : "";
+}
+
+const lineClass = (l) => /^\u2717|ERROR|CRITICAL|Traceback|FAIL:/.test(l) ? "e" : /^\u26a0|WARNING/.test(l) ? "w" : /^\u25b6|^\$/.test(l) ? "h" : /^\u2713/.test(l) ? "k" : "";
+async function loadLog() {
+  const e = currentEnv(), pre = $("log");
+  if (!e || selBuild == null) { pre.textContent = e ? "El log de cada build (git, -u, reinicio, tests) aparece aquí." : ""; $("log-count").textContent = ""; return; }
+  const b = e.builds.find((x) => x.id === selBuild);
+  const key = `${e.name}:${selBuild}`;
+  if (logKey === key && b && b.status !== "running") return;
+  let lines;
+  if (demo) lines = DEMO._log[key] || (b && b.trigger === "base" ? [] : [`\u25b6 build #${selBuild} de «${e.name}» (${b ? TRIGGER[b.trigger] : ""})`, b ? (b.status === "failed" ? "\u2717 " : b.status === "warning" ? "\u26a0 " : "\u2713 ") + b.message : ""]);
+  else {
+    try { lines = (await api(`/api/log/${encodeURIComponent(e.name)}/${selBuild}?n=800`)).lines; }
+    catch (err) { pre.textContent = `No pude leer el log: ${err.message}`; return; }
+  }
+  logKey = key;
+  const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+  pre.textContent = "";
+  if (!lines.length) pre.append(b && b.trigger === "base" ? "Línea base: no se desplegó nada. Los commits que lleguen después sí." : "Este build no dejó log.");
+  for (const l of lines) {
+    const m = /^([\u2713\u2717\u26a0])\uFE0F?\s*/.exec(l);
+    const k = m ? { "\u2713": "ok", "\u2717": "failed", "\u26a0": "warning" }[m[1]] : null;
+    pre.append(h("span", { class: lineClass(l) }, k ? mark(k) : null, m ? l.slice(m[0].length) : l), "\n");
+  }
+  $("log-count").textContent = lines.length ? `${lines.length} líneas` : "";
+  if (stick || b?.status === "running") pre.scrollTop = pre.scrollHeight;
+}
+
+function renderMachine() {
+  $("m-finding").textContent = S.running.length
+    ? `${S.running.length} Odoo corriendo; ${S.running.filter((r) => !r.managed).length} lanzados fuera de odotui.`
+    : "Ningún Odoo corriendo ahora mismo.";
+  fresh($("m-fresh"));
+  $("run-count").textContent = S.running.length;
+  $("run-empty").hidden = S.running.length > 0;
+  $("run-rows").closest("table").hidden = S.running.length === 0;
+  const tb = $("run-rows"); tb.textContent = "";
+  for (const r of S.running) {
+    const who = r.managed && r.profile ? r.profile : r.container || (r.profile ? `${r.profile} (externo)` : "externo");
+    const sub = r.pid ? `pid ${r.pid}${r.dev ? " · --dev" : ""}` : r.container ? `docker · ${r.container}` : "";
+    tb.append(h("tr", {},
+      h("td", { class: "two" }, h("span", { style: "font-weight:500" }, who), h("small", { class: "mono" }, sub)),
+      h("td", {}, r.db ? h("span", { class: "mono" }, `solo ${r.db}`) : h("span", { class: "muted" }, "todas")),
+      h("td", { class: "num" }, `:${r.port}`),
+      h("td", { class: "num" }, h("a", { class: "btn small", href: `http://localhost:${r.port}`, target: "_blank", rel: "noopener" }, "Abrir")),
+    ));
+  }
+  $("prof-count").textContent = S.profiles.length;
+  const pb = $("prof-rows"); pb.textContent = "";
+  for (const p of S.profiles) pb.append(h("tr", {}, h("td", { style: "font-weight:500" }, p.name), h("td", { class: "muted" }, p.mode), h("td", { class: "num" }, p.url.replace("http://", ""))));
+}
+
+async function loadDaemonLog() {
+  const pre = $("daemonlog");
+  let lines;
+  if (demo) lines = DEMO._daemonlog;
+  else { try { lines = (await api("/api/daemon-log")).lines; } catch { return; } }
+  pre.textContent = lines.length ? "" : "El daemon todavía no ha escrito nada.";
+  for (const l of lines.slice(-200)) pre.append(h("span", { class: /\u2717|no pude/.test(l) ? "e" : "" }, l.replace(/[\u2713\u2717\u26a0]\uFE0F?\s*/g, "")), "\n");
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function render() {
+  if (!S) return;
+  NOW = new Date(S.now || Date.now());
+  fresh($("fresh"));
+  finding();
+  renderEnvs();
+  renderDetail();
+  loadLog();
+  if (route() === "maquina") { renderMachine(); loadDaemonLog(); }
+  const hook = S.envs.find((e) => e.hook) || S.envs.find((e) => e.branch);
+  if (hook && S.daemon.web) $("hook-url").textContent = `${S.daemon.web.replace("localhost", "tu-maquina")}/hook/${hook.name}?secret=…`;
+}
+
+// ── Pantallas por hash ────────────────────────────────────────────────────
+const route = () => (location.hash.slice(1) || "entornos");
+function show() {
+  const r = ["entornos", "maquina", "guia"].includes(route()) ? route() : "entornos";
+  for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== `view-${r}`;
+  for (const a of document.querySelectorAll(".rail a.nav")) a.toggleAttribute("aria-current", a.dataset.view === r), a.dataset.view === r && a.setAttribute("aria-current", "page");
+  document.title = `odotui · ${{ entornos: "entornos", maquina: "máquina", guia: "guía" }[r]}`;
+  render();
+}
+addEventListener("hashchange", show);
+show();
+load();
+setInterval(load, 2000);
+</script>
+</body>
+</html>

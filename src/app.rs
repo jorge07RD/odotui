@@ -24,7 +24,7 @@ use crate::{
         headless::{first_line, resolve},
         tools,
     },
-    config::{Config, Profile},
+    config::{Config, Env, Profile},
     dbmarks,
     exec::{self, Spec, Stop},
     form::{self, Form, Target},
@@ -42,6 +42,7 @@ use crate::{
         restore::{self, Backup, Request},
         running,
     },
+    server::{self, builds::Build},
     theme::{self, Theme},
     ui::widgets::{Glyphs, NERD, PLAIN},
 };
@@ -57,6 +58,7 @@ pub enum Pending {
     Uninstall(String, Vec<String>),
     Restore(Box<Request>),
     DeleteProfile(usize),
+    DeleteEnv(usize),
     RestartInstance,
     Quit,
 }
@@ -198,6 +200,22 @@ pub struct App {
     /// `false` en las pruebas: las marcas no se guardan en disco.
     persist_marks: bool,
     pub history: Vec<Entry>,
+
+    /// Pid del daemon (`odotui daemon`) si corre.
+    pub daemon_pid: Option<i32>,
+    /// Lo último que escribió el daemon (estado de los entornos, web…).
+    pub daemon: Option<server::Snapshot>,
+    pub env_list: ListState,
+    /// Builds del entorno seleccionado, el más reciente primero.
+    pub builds: Vec<Build>,
+    pub build_list: ListState,
+    pub build_log: LogView,
+    /// (entorno, build, líneas) del log mostrado: se relee solo si cambia.
+    build_log_key: Option<(String, u64, usize)>,
+    /// Cuándo cambió la config en el disco (la web también la toca).
+    cfg_stamp: Option<SystemTime>,
+    /// `false` en las pruebas: no se lee el daemon real de la máquina.
+    live_server: bool,
     /// Para el bucle principal (se vacía en cada vuelta).
     pub effects: Vec<Effect>,
 }
@@ -284,6 +302,15 @@ impl App {
             marks_stamp: None,
             persist_marks: true,
             history: history::load(),
+            daemon_pid: None,
+            daemon: None,
+            env_list: ListState::default(),
+            builds: vec![],
+            build_list: ListState::default(),
+            build_log: LogView::default(),
+            build_log_key: None,
+            cfg_stamp: None,
+            live_server: true,
             effects: vec![],
         }
     }
@@ -311,6 +338,7 @@ impl App {
         app.intro = None;
         app.intro_on = false;
         app.persist_marks = false;
+        app.live_server = false;
         app.db_marks = dbmarks::Marks::default();
         let db = |name: &str, version: Option<&str>| DbInfo {
             name: name.into(),
@@ -349,6 +377,8 @@ impl App {
 
     /// Primera carga: sin perfiles se abre directamente el formulario.
     pub fn start(&mut self) {
+        self.cfg_stamp = cfg_stamp(&self.cfg_path);
+        self.refresh_server();
         self.reload_marks(true);
         self.refresh_running();
         if self.cfg.profiles.is_empty() {
@@ -380,6 +410,7 @@ impl App {
             Sink::Instance => &mut self.inst_log,
             Sink::Modules => &mut self.mod_log,
             Sink::Profiles => &mut self.prof_log,
+            Sink::Server => &mut self.build_log,
         }
     }
 
@@ -389,6 +420,7 @@ impl App {
             Pane::RestoreLog => &mut self.restore_log,
             Pane::InstanceLog => &mut self.inst_log,
             Pane::ModLog => &mut self.mod_log,
+            Pane::BuildLog => &mut self.build_log,
             _ => return None,
         })
     }
@@ -399,6 +431,8 @@ impl App {
             Pane::Backups => &mut self.backup_list,
             Pane::ModList => &mut self.mod_list,
             Pane::Profiles => &mut self.prof_list,
+            Pane::Envs => &mut self.env_list,
+            Pane::Builds => &mut self.build_list,
             _ => return None,
         })
     }
@@ -412,6 +446,7 @@ impl App {
             Pane::RestoreLog => &self.restore_log.filter,
             Pane::InstanceLog => &self.inst_log.filter,
             Pane::ModLog => &self.mod_log.filter,
+            Pane::BuildLog => &self.build_log.filter,
             _ => "",
         }
     }
@@ -425,6 +460,7 @@ impl App {
             Pane::RestoreLog => &mut self.restore_log.filter,
             Pane::InstanceLog => &mut self.inst_log.filter,
             Pane::ModLog => &mut self.mod_log.filter,
+            Pane::BuildLog => &mut self.build_log.filter,
             _ => return None,
         })
     }
@@ -543,6 +579,8 @@ impl App {
             Pane::Backups => self.backup_rows().len(),
             Pane::ModList => self.module_rows().len(),
             Pane::Profiles => self.cfg.profiles.len(),
+            Pane::Envs => self.cfg.envs.len(),
+            Pane::Builds => self.builds.len(),
             _ => 0,
         }
     }
@@ -561,6 +599,14 @@ impl App {
         self.module_rows()
             .get(self.mod_list.sel)
             .map(|&i| &self.modules[i])
+    }
+
+    pub fn selected_env(&self) -> Option<&Env> {
+        self.cfg.envs.get(self.env_list.sel)
+    }
+
+    pub fn selected_build(&self) -> Option<&Build> {
+        self.builds.get(self.build_list.sel)
     }
 
     pub fn odoo_dbs(&self) -> Vec<&str> {
@@ -630,12 +676,80 @@ impl App {
         });
     }
 
+    /// El daemon, los builds del entorno seleccionado y el log del build
+    /// seleccionado: son archivos pequeños, se leen aquí mismo.
+    pub fn refresh_server(&mut self) {
+        if !self.live_server {
+            return;
+        }
+        self.daemon_pid = server::pid();
+        self.daemon = self.daemon_pid.and_then(|_| server::snapshot());
+        self.env_list.clamp(self.cfg.envs.len());
+        let Some(env) = self.selected_env().map(|e| e.name.clone()) else {
+            self.builds.clear();
+            self.build_log.clear();
+            self.build_log_key = None;
+            return;
+        };
+        let keep = self.selected_build().map(|b| b.id);
+        self.builds = server::builds::load(&env);
+        if let Some(id) = keep
+            && let Some(pos) = self.builds.iter().position(|b| b.id == id)
+        {
+            self.build_list.sel = pos;
+        }
+        self.build_list.clamp(self.builds.len());
+        let Some(id) = self.selected_build().map(|b| b.id) else {
+            self.build_log.clear();
+            self.build_log_key = None;
+            return;
+        };
+        let lines = server::builds::read_log(&env, id, 3000);
+        let key = Some((env, id, lines.len()));
+        if key != self.build_log_key {
+            let same_build = self
+                .build_log_key
+                .as_ref()
+                .zip(key.as_ref())
+                .is_some_and(|(a, b)| a.0 == b.0 && a.1 == b.1);
+            let (follow, offset) = (self.build_log.follow, self.build_log.offset);
+            self.build_log.clear();
+            for l in lines {
+                self.build_log.push(l);
+            }
+            if same_build {
+                self.build_log.follow = follow;
+                self.build_log.offset = offset;
+            }
+            self.build_log_key = key;
+        }
+    }
+
+    /// La web cambia la config (casillas de los entornos): se releen los
+    /// entornos y el servidor si el archivo cambió y no hay nada a medias.
+    fn reload_cfg_if_changed(&mut self) {
+        let stamp = cfg_stamp(&self.cfg_path);
+        if stamp == self.cfg_stamp || self.form.is_some() {
+            return;
+        }
+        self.cfg_stamp = stamp;
+        if let Ok(disk) = Config::load(&self.cfg_path) {
+            self.cfg.envs = disk.envs;
+            self.cfg.server = disk.server;
+            self.env_list.clamp(self.cfg.envs.len());
+        }
+    }
+
     /// «Conectar»: crea la sesión en segundo plano (`odoo shell` tarda unos
     /// segundos) y abre el navegador ya dentro.
     fn connect(&mut self, db: String, uid: Option<i64>) {
         let Some(p) = self.current().cloned() else {
             return;
         };
+        self.connect_to(p, db, uid);
+    }
+
+    fn connect_to(&mut self, p: Profile, db: String, uid: Option<i64>) {
         if let Some(other) = &self.connecting {
             return self.toast(format!("ya estoy conectando a «{other}»"));
         }
@@ -895,6 +1009,7 @@ impl App {
                 self.start_logs();
             }
             Sink::Profiles => {}
+            Sink::Server => self.refresh_server(),
         }
     }
 
@@ -924,6 +1039,7 @@ impl App {
                 }
             }
             Tab::Restore if self.backups.is_empty() => self.refresh_backups(),
+            Tab::Server => self.refresh_server(),
             _ => {}
         }
     }
@@ -1101,6 +1217,22 @@ impl App {
             self.activate(pane);
         } else {
             list.sel = i;
+            self.after_select(pane);
+        }
+    }
+
+    /// Elegir otro entorno u otro build cambia lo que se ve a la derecha.
+    fn after_select(&mut self, pane: Pane) {
+        match pane {
+            Pane::Envs => {
+                self.build_list = ListState::default();
+                self.refresh_server();
+            }
+            Pane::Builds => {
+                self.build_log.follow = true;
+                self.refresh_server();
+            }
+            _ => {}
         }
     }
 
@@ -1111,6 +1243,8 @@ impl App {
             Pane::Backups => self.cmd(Cmd::Restore),
             Pane::ModList => self.toggle_mark(),
             Pane::Profiles => self.cmd(Cmd::ProfUse),
+            Pane::Envs => self.focus = Pane::Builds,
+            Pane::Builds => self.focus = Pane::BuildLog,
             _ => {}
         }
     }
@@ -1146,6 +1280,7 @@ impl App {
                     self.refresh_modules();
                 }
                 Tab::Profiles => {}
+                Tab::Server => self.refresh_server(),
             },
             Cmd::Cancel => match &self.busy {
                 Some(b) => {
@@ -1456,7 +1591,196 @@ impl App {
                     move |tx, _| async move { test_profile(&pr, &tx).await }
                 });
             }
+            c => self.server_cmd(c, &p),
         }
+    }
+
+    /// Pestaña Servidor: el daemon, la web y los entornos.
+    fn server_cmd(&mut self, c: Cmd, p: &Profile) {
+        match c {
+            Cmd::SrvDaemon => match self.daemon_pid {
+                Some(_) => {
+                    self.spawn_busy(Sink::Server, "apagando el daemon", |_, _| async {
+                        server::stop().await?;
+                        Ok("daemon apagado: los entornos ya no se vigilan".to_string())
+                    });
+                }
+                None => self.start_daemon(),
+            },
+            Cmd::SrvWeb => {
+                let mut srv = self.cfg.server();
+                srv.web = !srv.web;
+                let on = srv.web;
+                self.cfg.server = Some(srv.clone());
+                self.save_cfg(if on {
+                    "página web activada"
+                } else {
+                    "página web desactivada"
+                });
+                if on && self.daemon_pid.is_none() {
+                    self.start_daemon();
+                } else if on {
+                    self.toast(format!(
+                        "la página se abre en {} en unos segundos",
+                        srv.url()
+                    ));
+                }
+            }
+            Cmd::SrvOpen => {
+                let url = self.daemon.as_ref().and_then(|d| d.web.clone());
+                match url {
+                    Some(url) => match login::open_browser(&url) {
+                        Ok(()) => self.toast(format!("abriendo {url}")),
+                        Err(e) => self.toast(format!("✗ {e}")),
+                    },
+                    None if self.daemon_pid.is_none() => {
+                        self.toast("el daemon está apagado: enciéndelo con D")
+                    }
+                    None => match self.daemon.as_ref().and_then(|d| d.web_error.clone()) {
+                        Some(e) => self.toast(format!("✗ web: {e}")),
+                        None => self.toast("la página está desactivada: actívala con w"),
+                    },
+                }
+            }
+            Cmd::SrvSettings => self.form = Some(Form::server(&self.cfg.server())),
+            Cmd::EnvNew => {
+                let profiles: Vec<String> =
+                    self.cfg.profiles.iter().map(|x| x.name.clone()).collect();
+                let db = self
+                    .selected_db()
+                    .filter(|d| d.version.is_some())
+                    .map(|d| d.name.clone());
+                let draft = Env {
+                    profile: p.name.clone(),
+                    ..Default::default()
+                };
+                self.form = Some(Form::env(None, &draft, profiles, db.as_deref()));
+            }
+            Cmd::EnvEdit => {
+                if let Some(e) = self.selected_env().cloned() {
+                    let profiles = self.cfg.profiles.iter().map(|x| x.name.clone()).collect();
+                    self.form = Some(Form::env(Some(self.env_list.sel), &e, profiles, None));
+                }
+            }
+            Cmd::EnvDelete => {
+                if let Some(e) = self.selected_env() {
+                    self.confirm = Some(Confirm {
+                        message: format!(
+                            "Se quitará el entorno «{}» (la BD y su historial no se tocan).",
+                            e.name
+                        ),
+                        then: Pending::DeleteEnv(self.env_list.sel),
+                    });
+                }
+            }
+            Cmd::EnvKeepAlive | Cmd::EnvAutoDeploy => {
+                let i = self.env_list.sel;
+                let Some(e) = self.cfg.envs.get_mut(i) else {
+                    return;
+                };
+                let msg = if c == Cmd::EnvKeepAlive {
+                    e.keep_alive = !e.keep_alive;
+                    format!(
+                        "«{}»: {}",
+                        e.name,
+                        if e.keep_alive {
+                            "se mantiene vivo"
+                        } else {
+                            "ya no se levanta solo"
+                        }
+                    )
+                } else {
+                    if e.branch.is_empty() {
+                        return self.toast("primero indica la rama a seguir (e para editar)");
+                    }
+                    e.auto_deploy = !e.auto_deploy;
+                    format!(
+                        "«{}»: {}",
+                        e.name,
+                        if e.auto_deploy {
+                            "despliega cada commit de su rama"
+                        } else {
+                            "despliegue solo a mano (b)"
+                        }
+                    )
+                };
+                self.save_cfg(&msg);
+                if self.daemon_pid.is_none() {
+                    self.toast(format!("{msg} · enciende el daemon con D para que lo haga"));
+                }
+            }
+            Cmd::EnvDeploy => self.deploy_now(),
+            Cmd::EnvLogin => {
+                let Some(e) = self.selected_env().cloned() else {
+                    return;
+                };
+                match self.cfg.profile(&e.profile).cloned() {
+                    Some(ep) => self.connect_to(ep, e.db, None),
+                    None => self.toast(format!("no existe el perfil «{}»", e.profile)),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start_daemon(&mut self) {
+        match server::start(&self.cfg_path) {
+            Ok(pid) => {
+                self.daemon_pid = Some(pid);
+                let web = self.cfg.server();
+                let extra = if web.web {
+                    format!(" · web en {}", web.url())
+                } else {
+                    String::new()
+                };
+                self.toast(format!("daemon encendido (pid {pid}){extra}"));
+            }
+            Err(e) => self.toast(format!("✗ {e:#}")),
+        }
+    }
+
+    /// Build del entorno seleccionado: lo hace el daemon si corre; si no, aquí.
+    fn deploy_now(&mut self) {
+        let Some(e) = self.selected_env().cloned() else {
+            return self.toast("no hay entornos: crea uno con a");
+        };
+        if !e.follows_branch() {
+            return self.toast(format!(
+                "«{}» no sigue ninguna rama (e para editar)",
+                e.name
+            ));
+        }
+        let Some(ep) = self.cfg.profile(&e.profile).cloned() else {
+            return self.toast(format!("no existe el perfil «{}»", e.profile));
+        };
+        self.focus = Pane::BuildLog;
+        self.build_list.sel = 0;
+        self.build_log.follow = true;
+        if self.daemon_pid.is_some() {
+            match server::request_build(&e.name, "manual") {
+                Ok(()) => self.toast(format!("build de «{}» pedido al daemon", e.name)),
+                Err(err) => self.toast(format!("✗ {err:#}")),
+            }
+            return;
+        }
+        self.spawn_busy(
+            Sink::Server,
+            format!("build de {}", e.name),
+            move |_, cancel| async move {
+                Ok(
+                    match server::deploy::run(&e, &ep, "manual", true, &cancel).await? {
+                        Some(b) => format!(
+                            "build #{} de «{}»: {} — {}",
+                            b.id,
+                            e.name,
+                            b.status.label(),
+                            b.message
+                        ),
+                        None => "nada que desplegar".to_string(),
+                    },
+                )
+            },
+        );
     }
 
     /// Los marcados o, si no hay, el seleccionado.
@@ -1606,7 +1930,10 @@ impl App {
 
     fn save_cfg(&mut self, ok: &str) {
         match self.cfg.save(&self.cfg_path) {
-            Ok(()) => self.toast(ok.to_string()),
+            Ok(()) => {
+                self.cfg_stamp = cfg_stamp(&self.cfg_path);
+                self.toast(ok.to_string())
+            }
             Err(e) => self.toast(format!("✗ no pude guardar: {e:#}")),
         }
     }
@@ -1756,6 +2083,43 @@ impl App {
                 });
                 Ok(())
             }
+            Target::Env { index, .. } => {
+                let new = form.to_env()?;
+                if self.cfg.profile(&new.profile).is_none() {
+                    return Err(format!("no existe el perfil «{}»", new.profile));
+                }
+                pg::valid_name(&new.db).map_err(|e| e.to_string())?;
+                let clash = self
+                    .cfg
+                    .envs
+                    .iter()
+                    .enumerate()
+                    .any(|(i, x)| x.name == new.name && Some(i) != *index);
+                if clash {
+                    return Err(format!("ya hay un entorno «{}»", new.name));
+                }
+                match index {
+                    Some(i) => self.cfg.envs[*i] = new.clone(),
+                    None => {
+                        self.cfg.envs.push(new.clone());
+                        self.env_list.sel = self.cfg.envs.len() - 1;
+                    }
+                }
+                let hint = if self.daemon_pid.is_none() {
+                    " · enciende el daemon con D"
+                } else {
+                    ""
+                };
+                self.save_cfg(&format!("entorno «{}» guardado{hint}", new.name));
+                self.refresh_server();
+                Ok(())
+            }
+            Target::Server => {
+                let web = self.cfg.server().web;
+                self.cfg.server = Some(form.to_server(web)?);
+                self.save_cfg("ajustes del servidor guardados");
+                Ok(())
+            }
             Target::Neutralize(db) => {
                 let p = p.ok_or("sin perfil")?;
                 let db = db.clone();
@@ -1809,6 +2173,13 @@ impl App {
                 });
             }
             Pending::Restore(req) => self.start_restore(*req),
+            Pending::DeleteEnv(i) => {
+                if i < self.cfg.envs.len() {
+                    let e = self.cfg.envs.remove(i);
+                    self.save_cfg(&format!("entorno «{}» quitado", e.name));
+                    self.refresh_server();
+                }
+            }
             Pending::Uninstall(db, names) => {
                 let Some(p) = self.current().cloned() else {
                     return;
@@ -1929,6 +2300,7 @@ impl App {
                     Some("instance") => Tab::Instance,
                     Some("modules") => Tab::Modules,
                     Some("profiles") => Tab::Profiles,
+                    Some("server") => Tab::Server,
                     other => return answer(reply, Err(format!("pestaña desconocida: {other:?}"))),
                 };
                 self.set_tab(tab);
@@ -2031,6 +2403,7 @@ impl App {
             Sink::Instance => Tab::Instance,
             Sink::Modules => Tab::Modules,
             Sink::Profiles => Tab::Profiles,
+            Sink::Server => Tab::Server,
         };
         self.set_tab(tab);
         if let Some(log) = tab.panes().iter().copied().find(|p| p.is_log()) {
@@ -2150,6 +2523,20 @@ impl App {
             ("Perfiles: nuevo", Cmd::ProfNew),
             ("Perfiles: editar seleccionado", Cmd::ProfEdit),
             ("Perfiles: probar conexión", Cmd::ProfTest),
+            ("Servidor: encender/apagar el daemon", Cmd::SrvDaemon),
+            ("Servidor: página web on/off", Cmd::SrvWeb),
+            ("Servidor: abrir la página web", Cmd::SrvOpen),
+            (
+                "Servidor: ajustes (puerto, intervalo, token)…",
+                Cmd::SrvSettings,
+            ),
+            ("Servidor: nuevo entorno…", Cmd::EnvNew),
+            ("Servidor: editar el entorno", Cmd::EnvEdit),
+            ("Servidor: borrar el entorno", Cmd::EnvDelete),
+            ("Servidor: mantener vivo on/off", Cmd::EnvKeepAlive),
+            ("Servidor: desplegar solo on/off", Cmd::EnvAutoDeploy),
+            ("Servidor: build ahora", Cmd::EnvDeploy),
+            ("Servidor: entrar en el Odoo del entorno", Cmd::EnvLogin),
             ("Log: seguir el final on/off", Cmd::Follow),
             ("Log: limpiar", Cmd::ClearLog),
             ("Log: copiar el último error", Cmd::CopyError),
@@ -2298,7 +2685,7 @@ impl App {
             KeyCode::BackTab => Some(Action::Tab(
                 Tab::ALL[(self.tab.index() + Tab::ALL.len() - 1) % Tab::ALL.len()],
             )),
-            KeyCode::Char(c @ '1'..='5') => Some(Action::Tab(Tab::ALL[c as usize - '1' as usize])),
+            KeyCode::Char(c @ '1'..='6') => Some(Action::Tab(Tab::ALL[c as usize - '1' as usize])),
             KeyCode::Char('X') => Some(Action::Cmd(Cmd::Cancel)),
             KeyCode::Char('/') if self.filter_mut(self.focus).is_some() => {
                 Some(Action::Filter(self.focus))
@@ -2355,7 +2742,8 @@ impl App {
             }
             (_, KeyCode::Char('C')) => Cmd::ClearLog,
             (t, KeyCode::Char('y')) if t != Tab::Profiles => Cmd::CopyError,
-            (t, KeyCode::Char('e')) if t != Tab::Profiles => Cmd::ErrorsOnly,
+            (Tab::Server, KeyCode::Char('e')) if self.focus == Pane::BuildLog => Cmd::ErrorsOnly,
+            (t, KeyCode::Char('e')) if t != Tab::Profiles && t != Tab::Server => Cmd::ErrorsOnly,
             (Tab::Dbs, KeyCode::Char('r')) => Cmd::Refresh,
             (Tab::Dbs, KeyCode::Char('d')) => Cmd::DbDrop,
             (Tab::Dbs, KeyCode::Char('c')) => Cmd::DbDuplicate,
@@ -2396,6 +2784,18 @@ impl App {
             (Tab::Profiles, KeyCode::Char('d')) => Cmd::ProfDelete,
             (Tab::Profiles, KeyCode::Char('*')) => Cmd::ProfDefault,
             (Tab::Profiles, KeyCode::Char('t')) => Cmd::ProfTest,
+            (Tab::Server, KeyCode::Char('D')) => Cmd::SrvDaemon,
+            (Tab::Server, KeyCode::Char('w')) => Cmd::SrvWeb,
+            (Tab::Server, KeyCode::Char('W')) => Cmd::SrvOpen,
+            (Tab::Server, KeyCode::Char('c')) => Cmd::SrvSettings,
+            (Tab::Server, KeyCode::Char('a')) => Cmd::EnvNew,
+            (Tab::Server, KeyCode::Char('e')) => Cmd::EnvEdit,
+            (Tab::Server, KeyCode::Char('d')) => Cmd::EnvDelete,
+            (Tab::Server, KeyCode::Char('m')) => Cmd::EnvKeepAlive,
+            (Tab::Server, KeyCode::Char('g')) => Cmd::EnvAutoDeploy,
+            (Tab::Server, KeyCode::Char('b')) => Cmd::EnvDeploy,
+            (Tab::Server, KeyCode::Char('o')) => Cmd::EnvLogin,
+            (Tab::Server, KeyCode::Char('r')) => Cmd::Refresh,
             _ => return,
         };
         self.cmd(c);
@@ -2442,8 +2842,12 @@ impl App {
             return;
         }
         let len = self.rows_len(pane);
+        let before = self.pane_list(pane).map(|l| l.sel);
         if let Some(l) = self.pane_list(pane) {
             l.step(delta, len, rows);
+        }
+        if self.pane_list(pane).map(|l| l.sel) != before {
+            self.after_select(pane);
         }
     }
 
@@ -2525,6 +2929,12 @@ impl App {
         }
         if self.ticks.is_multiple_of(4) {
             self.reload_marks(false);
+            self.reload_cfg_if_changed();
+        }
+        // El daemon y los builds: cada segundo en Servidor, si no cada 5.
+        let every = if self.tab == Tab::Server { 4 } else { 20 };
+        if self.ticks.is_multiple_of(every) {
+            self.refresh_server();
         }
         // Cada 3 s: qué Odoo corren (también los lanzados fuera de odotui).
         if self.ticks.is_multiple_of(12) {
@@ -2539,6 +2949,11 @@ impl App {
             }
         }
     }
+}
+
+/// Cuándo se modificó la config (para ver si otro proceso la cambió).
+fn cfg_stamp(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 /// Qué dice el manifest del backup y si su versión choca con la del perfil.

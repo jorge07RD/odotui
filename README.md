@@ -26,6 +26,7 @@ Bases de datos, backups, servidor y módulos: con el mouse, con el teclado o con
 | 🎯 **Una sola BD** | `i` en BDs corre Odoo solo con la base seleccionada (`-d` + `--db-filter`): las demás no se ven ni corren sus crons. `a` en Instancia vuelve a todas. |
 | 🔑 **Conectar** | Como en Odoo.sh: `o` abre Odoo en el navegador ya dentro como administrador y `O` deja elegir el usuario. No toca contraseñas. |
 | 🐍 **Shell y psql** | `odoo shell` o `psql` sobre la BD seleccionada, en la misma terminal; al salir vuelves a la TUI. |
+| 🚀 **Servidor, como Odoo.sh** | Un daemon (`odotui daemon`, se enciende con `D` en la pestaña Servidor) mantiene vivas las BDs de prueba y **despliega solo** al subir a una rama: `git fetch`, actualiza (`-u`) los addons que cambiaron, reinicia Odoo y corre los tests si quieres. Con su **página web** en `http://localhost:8099`: entornos, builds, logs y una guía. |
 | 🩺 **Tracebacks** | Solo errores con `e`, copia el último con `y` o haz clic en una línea roja para copiar su traceback. |
 | 🤖 **IA por MCP** | Claude Code, opencode o Codex manejan odotui entero: entienden modelos y vistas, restauran, actualizan, corren tests y leen tracebacks. **Si la TUI está abierta, lo ves en vivo.** |
 | 🖱️ **Mouse o teclado** | Todo se puede hacer con clics (pestañas, filas, casillas, botones, rueda) o con teclas. Cada botón muestra su tecla. |
@@ -203,11 +204,54 @@ Los backups nuevos se llaman `<bd>_<AAAA-MM-DD_HHMM>.zip` y se escriben con un n
 
 `X` o **Cancelar** matan `psql` y avisan de que la BD quedó a medias.
 
+## 🚀 Servidor: entornos que se despliegan solos
+
+La pestaña **Servidor** (`6`) imita Odoo.sh en tu máquina. Un **entorno** es una BD de un perfil que el daemon cuida:
+
+- **Mantener vivo**: cada 20 s mira su Odoo y lo levanta si se cayó (el contenedor en docker, `odoo-bin` solo con esa BD en local); si falla, espera cada vez más, hasta 10 min.
+- **Desplegar solo**: sigue una rama (`origin/testing`, o una local si `remote` va vacío). Cada commit nuevo es un **build**: `git merge --ff-only`, los archivos cambiados se agrupan por addon, `-u` de los que están instalados en la BD, reinicio si hubo módulos o `.py`, y los tests de lo actualizado si el entorno los pide. El primer vistazo solo anota la línea base. Un commit que ya falló no se reintenta solo.
+- El build nunca pisa tu trabajo: exige una carpeta limpia y en la rama. Usa una dedicada: `git worktree add ../mi-proyecto-testing testing` y apunta ahí los addons del perfil o el `repo` del entorno.
+
+```bash
+git push origin testing   # en unos segundos: build en la página y aviso en el escritorio
+```
+
+| Tecla | Acción |
+|---|---|
+| `D` | encender o apagar el daemon (sigue corriendo aunque cierres la TUI) |
+| `w` · `W` | página web sí/no · abrirla |
+| `a` · `e` · `d` | nuevo entorno · editarlo · borrarlo |
+| `b` | build ahora (sin commits nuevos actualiza todos los addons propios instalados) |
+| `m` · `g` | mantener vivo · desplegar solo |
+| `o` | entrar en Odoo como admin |
+| `c` | ajustes: puerto, intervalo de revisión, dirección y token |
+
+**La página web** sale del mismo daemon, sin nada de fuera: entornos con la tira de sus builds, el log de cada build, Build / Entrar / Reiniciar, los Odoo corriendo, el log del daemon y una guía de uso. Por defecto solo escucha en `127.0.0.1`; para abrirla desde otra máquina pon `bind = "0.0.0.0"` y un `token` (sin token no arranca).
+
+**Webhooks**: no hacen falta (el daemon revisa la rama cada `interval` s), pero con un `secret` en el entorno, `POST /hook/<entorno>` dispara el build al instante. Valida la firma de GitHub (`X-Hub-Signature-256`), el `X-Gitlab-Token` o `?secret=`; un push a otra rama se ignora.
+
+```toml
+[server]
+web = true
+port = 8099
+interval = 30
+
+[[env]]
+name = "testing"
+profile = "odoo19-rd"
+db = "rd_testing"
+keep_alive = true
+branch = "testing"
+remote = "origin"
+auto_deploy = true
+tests = true
+```
+
 ## ⌨️ Mouse y teclado
 
 | 🖱️ Mouse | ⌨️ Teclado | Acción |
 |---|---|---|
-| clic en una pestaña | `Tab` · `1`-`5` | cambiar de herramienta |
+| clic en una pestaña | `Tab` · `1`-`6` | cambiar de herramienta |
 | clic en el perfil ▾ | `p` | siguiente perfil |
 | clic en una fila; 2º clic | `↑↓` `jk` · `Enter` | seleccionar · abrir |
 | clic en `[ ]` | `Espacio` | marcar un módulo |
@@ -235,6 +279,7 @@ Los backups nuevos se llaman `<bd>_<AAAA-MM-DD_HHMM>.zip` y se escriben con un n
 | `~/.local/state/odotui/history.json` | historial de restauraciones (las de la IA van marcadas) |
 | `~/.local/state/odotui/dbs.json` | BDs favoritas y cuándo y para qué se usó cada una, por perfil |
 | `~/.local/state/odotui/odoo-<perfil>.{pid,log}` | el Odoo local en segundo plano |
+| `~/.local/state/odotui/server/` | el daemon: `daemon.{pid,log}`, `state.json` y el historial y los logs de cada build (`builds/<entorno>…`) |
 
 ## 🛠️ Desarrollo
 

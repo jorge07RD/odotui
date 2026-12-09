@@ -33,10 +33,13 @@ use odotui::{
 const USAGE: &str = "\
 odotui — herramientas de desarrollo para Odoo
 
-uso: odotui [mcp] [-c config.toml] [--init]
+uso: odotui [mcp | daemon] [-c config.toml] [--init]
 
   mcp                 servidor MCP por stdio para que una IA maneje odotui
                       (si la TUI está abierta, lo hace en ella y se ve en vivo)
+  daemon              servidor de desarrollo a lo Odoo.sh: mantiene vivos los
+                      entornos, despliega lo que llega a su rama y sirve la web
+                      (se enciende y apaga desde la pestaña Servidor)
   -c, --config RUTA   config a usar (por defecto ~/.config/odotui/config.toml)
       --init          escribe una config de ejemplo y sale
   -h, --help          esta ayuda";
@@ -46,6 +49,7 @@ async fn main() -> Result<()> {
     let mut cfg_path = config::default_path();
     let mut init = false;
     let mut mcp = false;
+    let mut daemon = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -55,6 +59,7 @@ async fn main() -> Result<()> {
             },
             "--init" => init = true,
             "mcp" => mcp = true,
+            "daemon" => daemon = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -76,6 +81,9 @@ async fn main() -> Result<()> {
     if mcp {
         // stdout es del protocolo: nada más puede escribir ahí.
         return ai::mcp::serve(cfg_path).await;
+    }
+    if daemon {
+        return odotui::server::daemon::run(cfg_path).await;
     }
     let cfg = Config::load(&cfg_path)?;
 

@@ -437,3 +437,74 @@ fn run_one_database_from_instance() {
     assert!(app.busy.is_none());
     assert!(app.toast.as_ref().unwrap().0.contains("ya corre solo"));
 }
+
+#[test]
+fn server_tab_controls_daemon_and_envs() {
+    let mut app = App::for_tests();
+    let buf = render(&mut app);
+    assert_eq!(
+        hit(&app, &buf, "Servidor", Some(0)),
+        Some(Action::Tab(Tab::Server))
+    );
+    press(&mut app, '6');
+    assert_eq!(app.tab, Tab::Server);
+    let buf = render(&mut app);
+    assert_eq!(
+        hit(&app, &buf, "Encender daemon", None),
+        Some(Action::Cmd(Cmd::SrvDaemon))
+    );
+    assert!(find(&buf, "para crear el primero", None).is_some());
+    // Sin entornos no hay nada que construir.
+    assert_eq!(hit(&app, &buf, "Build", None), None);
+
+    app.cfg.envs.push(crate::config::Env {
+        name: "testing".into(),
+        profile: "dev".into(),
+        db: "acme_staging".into(),
+        keep_alive: true,
+        branch: "testing".into(),
+        auto_deploy: true,
+        ..Default::default()
+    });
+    app.builds = vec![crate::server::builds::Build {
+        id: 3,
+        at: chrono::Local::now(),
+        trigger: "push".into(),
+        commit: "a1b2c3d4e5".into(),
+        from: Some("ffff".into()),
+        author: "jorge".into(),
+        subject: "fix: ITBIS".into(),
+        status: crate::server::builds::Status::Ok,
+        message: "acme_ventas actualizado(s)".into(),
+        modules: vec!["acme_ventas".into()],
+        restarted: true,
+        secs: 41,
+    }];
+    let buf = render(&mut app);
+    assert!(find(&buf, "testing", None).is_some());
+    assert!(find(&buf, "vivo", None).is_some());
+    assert_eq!(
+        hit(&app, &buf, "Build", None),
+        Some(Action::Cmd(Cmd::EnvDeploy))
+    );
+    let (x, y) = find(&buf, "fix: ITBIS", None).unwrap();
+    assert_eq!(app.hits.at(x, y), Some(Action::Row(Pane::Builds, 0)));
+    assert!(find(&buf, "a1b2c3d", None).is_some());
+}
+
+#[test]
+fn env_form_saves_into_config() {
+    let mut app = App::for_tests();
+    press(&mut app, '6');
+    press(&mut app, 'a');
+    let form = app.form.as_ref().expect("formulario de entorno");
+    assert_eq!(form.value("profile"), "dev");
+    assert_eq!(form.value("db"), "acme_prod");
+}
+
+fn press(app: &mut App, c: char) {
+    app.on_event(Event::Key(ratatui::crossterm::event::KeyEvent::new(
+        ratatui::crossterm::event::KeyCode::Char(c),
+        KeyModifiers::NONE,
+    )));
+}

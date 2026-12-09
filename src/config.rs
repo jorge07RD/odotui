@@ -148,6 +148,128 @@ pub struct Config {
     pub intro: Option<bool>,
     #[serde(default, rename = "profile")]
     pub profiles: Vec<Profile>,
+    /// El daemon (`odotui daemon`): página web y cada cuánto revisa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<Server>,
+    /// Entornos que el daemon cuida, como las ramas de Odoo.sh.
+    #[serde(default, rename = "env", skip_serializing_if = "Vec::is_empty")]
+    pub envs: Vec<Env>,
+}
+
+fn default_web_port() -> u16 {
+    8099
+}
+
+fn default_interval() -> u64 {
+    30
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// `[server]`: lo que hace el daemon además de cuidar los entornos.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Server {
+    /// Servir la página web.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub web: bool,
+    #[serde(default = "default_web_port")]
+    pub port: u16,
+    /// Dirección donde escucha; vacío = 127.0.0.1 (solo esta máquina). Fuera
+    /// de ella exige `token`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub bind: String,
+    /// Clave para entrar desde otra máquina (`/?token=…`).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub token: String,
+    /// Segundos entre revisiones de las ramas.
+    #[serde(default = "default_interval")]
+    pub interval: u64,
+}
+
+impl Default for Server {
+    fn default() -> Self {
+        Self {
+            web: false,
+            port: default_web_port(),
+            bind: String::new(),
+            token: String::new(),
+            interval: default_interval(),
+        }
+    }
+}
+
+impl Server {
+    pub fn bind(&self) -> &str {
+        if self.bind.is_empty() {
+            "127.0.0.1"
+        } else {
+            &self.bind
+        }
+    }
+
+    /// Solo se puede entrar desde esta máquina.
+    pub fn loopback(&self) -> bool {
+        matches!(self.bind(), "127.0.0.1" | "localhost" | "::1")
+    }
+
+    pub fn url(&self) -> String {
+        let host = if self.loopback() || self.bind() == "0.0.0.0" {
+            "localhost"
+        } else {
+            self.bind()
+        };
+        format!("http://{host}:{}", self.port)
+    }
+}
+
+/// `[[env]]`: una BD de un perfil que el daemon mantiene viva y, si sigue
+/// una rama de git, actualiza al subir a ella (el «build» de Odoo.sh).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Env {
+    pub name: String,
+    pub profile: String,
+    pub db: String,
+    /// Si Odoo se cae (o el contenedor se para), volver a levantarlo.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_alive: bool,
+    /// Rama a seguir; vacía = sin despliegues.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub branch: String,
+    /// Remoto del que traer la rama (`origin`); vacío = la rama local.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub remote: String,
+    /// Carpeta del repositorio en esta máquina; vacío = la que contiene los
+    /// addons propios del perfil.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub repo: String,
+    /// Al llegar commits nuevos, desplegarlos solo.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_deploy: bool,
+    /// Correr los tests de los módulos actualizados en cada build.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tests: bool,
+    /// Clave del webhook (`POST /hook/<entorno>?secret=…`); vacía = sin webhook.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub secret: String,
+}
+
+impl Env {
+    pub fn follows_branch(&self) -> bool {
+        !self.branch.is_empty()
+    }
+
+    /// `origin/testing` o `testing`.
+    pub fn target(&self) -> String {
+        if self.remote.is_empty() {
+            self.branch.clone()
+        } else {
+            format!("{}/{}", self.remote, self.branch)
+        }
+    }
 }
 
 pub fn default_path() -> PathBuf {
@@ -175,6 +297,18 @@ impl Config {
         std::fs::write(&tmp, raw)?;
         std::fs::rename(&tmp, path)?;
         Ok(())
+    }
+
+    pub fn server(&self) -> Server {
+        self.server.clone().unwrap_or_default()
+    }
+
+    pub fn profile(&self, name: &str) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.name == name)
+    }
+
+    pub fn env(&self, name: &str) -> Option<&Env> {
+        self.envs.iter().find(|e| e.name == name)
     }
 
     pub fn default_index(&self) -> usize {
@@ -218,9 +352,24 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            server: Some(Server {
+                web: true,
+                ..Default::default()
+            }),
+            envs: vec![Env {
+                name: "testing".into(),
+                profile: "dev".into(),
+                db: "acme_testing".into(),
+                keep_alive: true,
+                branch: "testing".into(),
+                remote: "origin".into(),
+                auto_deploy: true,
+                ..Default::default()
+            }],
         };
         let raw = toml::to_string_pretty(&cfg).unwrap();
         assert!(raw.contains("[[profile]]"));
+        assert!(raw.contains("[[env]]") && raw.contains("[server]"), "{raw}");
         let back: Config = toml::from_str(&raw).unwrap();
         assert_eq!(back, cfg);
         assert_eq!(back.default_index(), 0);
@@ -231,5 +380,7 @@ mod tests {
         let cfg: Config = toml::from_str(include_str!("../config.example.toml")).unwrap();
         assert_eq!(cfg.profiles.len(), 2);
         assert_eq!(cfg.profiles[1].mode, Mode::Local);
+        assert_eq!(cfg.server().port, 8099);
+        assert_eq!(cfg.envs[0].target(), "origin/testing");
     }
 }
