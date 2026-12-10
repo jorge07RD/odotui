@@ -8,7 +8,7 @@ rueda y arrastre.
 
 | Tecla | Acción |
 |---|---|
-| `Tab` · `1`-`5` | Cambiar de pestaña |
+| `Tab` · `1`-`6` | Cambiar de pestaña |
 | `p` · clic en el perfil ▾ | Siguiente perfil |
 | `↑↓` `jk` · `PgUp` `PgDn` · `Home` `End` | Moverse |
 | `←→` `hl` | Cambiar de panel |
@@ -82,3 +82,18 @@ y tracebacks con una banda roja.
 | `Enter` | Usar este perfil |
 | `t` | Probar la conexión (Postgres, contenedores, rutas) |
 | `*` | Marcar como perfil por defecto |
+
+## 6 Servidor
+
+Un daemon (`odotui daemon`) cuida **entornos**: una BD de un perfil que se mantiene viva y, si sigue una rama, se despliega sola en cada commit (merge `--ff-only` → `-u` de los addons instalados que cambiaron → reinicio → tests opcionales). La carpeta del repo debe estar limpia y en la rama: recomienda un `git worktree` dedicado. La página web (`http://localhost:8099` por defecto) muestra lo mismo con los logs de cada build.
+
+| Tecla | Acción |
+|---|---|
+| `D` | Encender o apagar el daemon |
+| `w` · `W` | Página web sí/no · abrirla |
+| `a` · `e` · `d` | Nuevo entorno · editar · borrar |
+| `b` | Build ahora |
+| `m` · `g` | Mantener vivo · desplegar solo |
+| `o` | Entrar en Odoo como admin |
+| `c` | Ajustes del servidor (puerto, intervalo, bind, token) |
+| `e` (en el log del build) | Solo errores |

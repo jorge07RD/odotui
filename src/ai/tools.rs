@@ -83,7 +83,7 @@ pub fn definitions() -> Vec<Value> {
         tool(
             "show",
             "Muestra una pestaña en la TUI abierta para que el usuario vea lo que haces.",
-            json!({"tab": {"type": "string", "enum": ["dbs", "restore", "instance", "modules", "profiles"]}}),
+            json!({"tab": {"type": "string", "enum": ["dbs", "restore", "instance", "modules", "profiles", "server"]}}),
             &["tab"],
             true,
             false,

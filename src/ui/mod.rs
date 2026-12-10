@@ -8,6 +8,7 @@ pub mod logfmt;
 mod modules;
 mod profiles;
 mod restore;
+mod server;
 pub mod widgets;
 
 #[cfg(test)]
@@ -52,6 +53,7 @@ pub fn draw(f: &mut Frame, app: &App, hits: &mut HitMap) {
         Tab::Instance => instance::draw(f, body, app, hits),
         Tab::Modules => modules::draw(f, body, app, hits),
         Tab::Profiles => profiles::draw(f, body, app, hits),
+        Tab::Server => server::draw(f, body, app, hits),
     }
     draw_footer(f, footer, app, hits);
 
@@ -205,7 +207,7 @@ fn draw_header(f: &mut Frame, row: Rect, app: &App, hits: &mut HitMap) {
     hits.push(run_r, Action::Tab(Tab::Instance));
 
     // Pestañas: la activa es una pastilla de acento.
-    let icons = [g.db, g.restore, g.server, g.modules, g.profiles];
+    let icons = [g.db, g.restore, g.server, g.modules, g.profiles, g.deploy];
     let mut x = row.x + 3 + Line::raw(brand).width() as u16 + 1;
     let limit = run_r.x;
     for (i, tab) in Tab::ALL.iter().enumerate() {
@@ -308,6 +310,15 @@ fn draw_footer(f: &mut Frame, row: Rect, app: &App, hits: &mut HitMap) {
             ("Enter", "usar"),
             ("p", "siguiente perfil"),
             ("t", "probar"),
+        ],
+        Tab::Server => &[
+            ("D", "daemon"),
+            ("w", "web"),
+            ("b", "build"),
+            ("m", "vivo"),
+            ("g", "auto"),
+            ("o", "entrar"),
+            ("←→", "panel"),
         ],
     };
     let mut spans = vec![Span::raw(" ")];
@@ -439,7 +450,7 @@ fn draw_help(f: &mut Frame, app: &App, hits: &mut HitMap) {
         item("◉ IA", "una IA está trabajando (odotui mcp)"),
         Line::raw(""),
         head("Teclado"),
-        item("Tab  1-5", "pestañas · p perfil siguiente"),
+        item("Tab  1-6", "pestañas · p perfil siguiente"),
         item("↑↓ jk  PgUp/Dn", "mover · Home/End extremos"),
         item("←→ hl", "cambiar de panel"),
         item("Enter", "abrir la fila seleccionada"),
@@ -458,6 +469,14 @@ fn draw_help(f: &mut Frame, app: &App, hits: &mut HitMap) {
         ),
         item("S  P", "odoo shell · psql en la BD (BDs)"),
         item("U  d", "actualizar cambiados · desinstalar (Módulos)"),
+        item(
+            "D  w  W",
+            "daemon on/off · web on/off · abrir web (Servidor)",
+        ),
+        item(
+            "b  m  g",
+            "build ahora · mantener vivo · desplegar solo (Servidor)",
+        ),
         item("X", "cancelar la tarea en curso"),
         item("q  Ctrl+C", "salir"),
         Line::raw(""),

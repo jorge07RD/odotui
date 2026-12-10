@@ -60,15 +60,18 @@ pub enum Tab {
     Instance,
     Modules,
     Profiles,
+    /// El daemon: entornos, despliegues y la página web.
+    Server,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
+    pub const ALL: [Tab; 6] = [
         Tab::Dbs,
         Tab::Restore,
         Tab::Instance,
         Tab::Modules,
         Tab::Profiles,
+        Tab::Server,
     ];
 
     pub fn title(self) -> &'static str {
@@ -78,6 +81,7 @@ impl Tab {
             Tab::Instance => "Instancia",
             Tab::Modules => "Módulos",
             Tab::Profiles => "Perfiles",
+            Tab::Server => "Servidor",
         }
     }
 
@@ -93,6 +97,7 @@ impl Tab {
             Tab::Instance => &[Pane::InstanceLog],
             Tab::Modules => &[Pane::ModList, Pane::ModLog],
             Tab::Profiles => &[Pane::Profiles],
+            Tab::Server => &[Pane::Envs, Pane::Builds, Pane::BuildLog],
         }
     }
 }
@@ -108,6 +113,12 @@ pub enum Pane {
     ModList,
     ModLog,
     Profiles,
+    /// Entornos del servidor.
+    Envs,
+    /// Builds del entorno seleccionado.
+    Builds,
+    /// Log del build seleccionado.
+    BuildLog,
     Form,
     Palette,
 }
@@ -116,7 +127,7 @@ impl Pane {
     pub fn is_log(self) -> bool {
         matches!(
             self,
-            Pane::DbLog | Pane::RestoreLog | Pane::InstanceLog | Pane::ModLog
+            Pane::DbLog | Pane::RestoreLog | Pane::InstanceLog | Pane::ModLog | Pane::BuildLog
         )
     }
 }
@@ -180,6 +191,25 @@ pub enum Cmd {
     ProfDefault,
     ProfTest,
     ProfUse,
+    /// Enciende o apaga el daemon (`odotui daemon`).
+    SrvDaemon,
+    /// Página web on/off.
+    SrvWeb,
+    /// Abre la página en el navegador.
+    SrvOpen,
+    /// Puerto, intervalo, dirección y token.
+    SrvSettings,
+    EnvNew,
+    EnvEdit,
+    EnvDelete,
+    /// Mantener vivo on/off.
+    EnvKeepAlive,
+    /// Desplegar solo on/off.
+    EnvAutoDeploy,
+    /// Build ahora (aunque no haya commits nuevos).
+    EnvDeploy,
+    /// Entrar en el Odoo del entorno como administrador.
+    EnvLogin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
