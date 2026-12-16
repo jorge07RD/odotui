@@ -25,7 +25,7 @@ Bases de datos, backups, servidor y módulos: con el mouse, con el teclado o con
 | 🧩 **Módulos** | Barra de búsqueda siempre visible: nombre técnico, nombre visible («Facturación»), categoría o resumen, sin tildes, los mejores primero y lo encontrado resaltado; chips Todos · Instalados · Propios · Cambiados · Disponibles. Instala (`-i`), actualiza (`-u`) o desinstala viendo la salida de Odoo. Marca con **⟳** tus addons cuyo código cambió y los actualiza de una vez. |
 | 🎯 **Una sola BD** | `i` en BDs corre Odoo solo con la base seleccionada (`-d` + `--db-filter`): las demás no se ven ni corren sus crons. `a` en Instancia vuelve a todas. |
 | 🔑 **Conectar** | Como en Odoo.sh: `o` abre Odoo en el navegador ya dentro como administrador y `O` deja elegir el usuario. No toca contraseñas. En Instancia, `c` o el botón «conectar» de cada Odoo corriendo hacen lo mismo con cualquier perfil, sin cambiar el activo. |
-| 🐍 **Shell y psql** | `odoo shell` o `psql` sobre la BD seleccionada, en la misma terminal; al salir vuelves a la TUI. |
+| 🐍 **Shell y psql** | `odoo shell` o `psql` sobre la BD seleccionada, en una ventana dentro de odotui: con historial, autocompletado y paginador, la rueda para ver lo anterior y arrastrar para copiar. |
 | 🚀 **Servidor, como Odoo.sh** | Un daemon (`odotui daemon`, se enciende con `D` en la pestaña Servidor) mantiene vivas las BDs de prueba y **despliega solo** al subir a una rama: `git fetch`, actualiza (`-u`) los addons que cambiaron, reinicia Odoo y corre los tests si quieres. Con su **página web** en `http://localhost:8099`: entornos, builds, logs y una guía. |
 | 🩺 **Tracebacks** | Solo errores con `e`, copia el último con `y` o haz clic en una línea roja para copiar su traceback. |
 | 🤖 **IA por MCP** | Claude Code, opencode o Codex manejan odotui entero: entienden modelos y vistas, restauran, actualizan, corren tests y leen tracebacks. **Si la TUI está abierta, lo ves en vivo.** |
@@ -246,7 +246,7 @@ git push origin testing   # en unos segundos: build en la página y aviso en el 
 | `o` | entrar en Odoo como admin |
 | `c` | ajustes: puerto, intervalo de revisión, dirección y token |
 
-**La página web** sale del mismo daemon, sin nada de fuera: entornos con la tira de sus builds, el log de cada build, Build / Entrar / Reiniciar, los Odoo corriendo, el log del daemon y una guía de uso. Se abre de día o de noche según tu sistema; el botón de sol o luna del riel lo cambia y el navegador lo recuerda. Por defecto solo escucha en `127.0.0.1`; para abrirla desde otra máquina pon `bind = "0.0.0.0"` y un `token` (sin token no arranca).
+**La página web** sale del mismo daemon, sin nada de fuera: entornos con la tira de sus builds, el log de cada build, Build / Entrar / Reiniciar, los Odoo corriendo, el log del daemon y una guía de uso. Se abre de día o de noche según tu sistema; el botón **Tema claro / Tema oscuro**, arriba a la derecha, lo cambia y el navegador lo recuerda. Por defecto solo escucha en `127.0.0.1`; para abrirla desde otra máquina pon `bind = "0.0.0.0"` y un `token` (sin token no arranca).
 
 **Webhooks**: no hacen falta (el daemon revisa la rama cada `interval` s), pero con un `secret` en el entorno, `POST /hook/<entorno>` dispara el build al instante. Valida la firma de GitHub (`X-Hub-Signature-256`), el `X-Gitlab-Token` o `?secret=`; un push a otra rama se ignora.
 
@@ -285,7 +285,7 @@ tests = true
 | botón Una BD… | `i` (Instancia) | Odoo solo con la BD que elijas en un selector con filtro (o con todas) |
 | botón Conectar · Como… | `o` · `O` (BDs) | entrar en Odoo como administrador · eligiendo el usuario |
 | botón Conectar · «conectar» en Odoo corriendo | `c` (Instancia) | entrar como administrador en el Odoo de este perfil o en el de esa fila (pregunta la BD si corre con todas) |
-| — | `S` · `P` (BDs) | `odoo shell` · `psql` sobre la BD |
+| — | `S` · `P` (BDs) | `odoo shell` · `psql` sobre la BD, en una ventana; `Ctrl+D` sale y `Ctrl+Q` la cierra a la fuerza |
 | botón Cambiados · Desinstalar | `U` · `d` (Módulos) | actualizar los addons con ⟳ · desinstalar |
 | clic en la barra de filtro | `/` · `Esc` | filtrar (en Módulos, buscar) · borrar el filtro; escribiendo, `↑↓` eligen fila |
 | clic en un chip | `s` (Módulos) | Todos · Instalados · Propios · Cambiados · Disponibles |

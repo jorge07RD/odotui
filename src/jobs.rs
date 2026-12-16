@@ -68,6 +68,10 @@ pub enum Ev {
     Login(Result<String, String>),
     /// BDs de Odoo de un perfil, para elegir a cuál conectar.
     ConnectDbs(String, Result<Vec<String>, String>),
+    /// La ventana de psql u odoo shell tiene algo nuevo que dibujar.
+    TermOutput,
+    /// Terminó el programa de la ventana n.º tal; con qué error, si lo hubo.
+    TermExit(u64, Option<String>),
 }
 
 /// Remitente atado a un log; además puede guardar las líneas para devolvérselas

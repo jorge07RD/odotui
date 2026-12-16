@@ -615,3 +615,67 @@ fn press(app: &mut App, c: char) {
         KeyModifiers::NONE,
     )));
 }
+
+/// Espera a que la ventana de la terminal muestre `text` y devuelve el cuadro.
+fn term_shows(app: &mut App, text: &str) -> Buffer {
+    for _ in 0..200 {
+        let buf = render(app);
+        if find(&buf, text, None).is_some() {
+            return buf;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("no apareció «{text}»");
+}
+
+#[test]
+fn terminal_window_takes_keys_and_closes() {
+    use crate::{exec::Spec, jobs::Ev, term::Term};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = App::for_tests();
+    let open = |id, script: &str| {
+        let spec = Spec::new("sh").args(["-c", script]);
+        Term::open(id, "psql en «acme»".into(), &spec, tx.clone()).unwrap()
+    };
+    let press = |app: &mut App, code, m| app.on_event(Event::Key(KeyEvent::new(code, m)));
+
+    app.term = Some(open(
+        1,
+        "printf '\\033[31mrojo\\033[0m\\n'; while read a; do echo \"[$a]\"; done",
+    ));
+    let buf = term_shows(&mut app, "rojo");
+    let (x, y) = find(&buf, "rojo", None).unwrap();
+    // El rojo es el del tema, no el de la terminal.
+    assert_eq!(buf[(x, y)].fg, app.theme.err);
+    assert!(find(&buf, "psql en «acme»", None).is_some());
+    assert_eq!(
+        hit(&app, &buf, "Cerrar (Ctrl+Q)", None),
+        Some(Action::Close)
+    );
+    // Lo de debajo no recibe clics.
+    assert_eq!(app.hits.at(1, 0), Some(Action::Block));
+
+    // «q» es del programa: ni cierra la ventana ni sale de odotui.
+    press(&mut app, KeyCode::Char('q'), KeyModifiers::NONE);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    term_shows(&mut app, "[q]");
+    assert!(!app.quit && app.confirm.is_none());
+
+    press(&mut app, KeyCode::Char('q'), KeyModifiers::CONTROL);
+    assert!(app.term.is_none());
+
+    // Si falla, se queda abierta para leer por qué; Enter la cierra. El fin de
+    // la anterior no la toca.
+    app.term = Some(open(2, "echo sin conexión; exit 2"));
+    while app.term.as_ref().is_some_and(|t| t.failed.is_none()) {
+        let ev = rx.blocking_recv().unwrap();
+        if matches!(ev, Ev::TermExit(..)) {
+            app.on_ev(ev);
+        }
+    }
+    term_shows(&mut app, "sin conexión");
+    term_shows(&mut app, "terminó con código 2");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.term.is_none());
+}

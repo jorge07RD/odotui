@@ -9,6 +9,7 @@ mod modules;
 mod profiles;
 mod restore;
 mod server;
+mod term;
 pub mod widgets;
 
 #[cfg(test)]
@@ -67,6 +68,9 @@ pub fn draw(f: &mut Frame, app: &App, hits: &mut HitMap) {
     }
     if let Some(form) = &app.form {
         draw_form(f, app, form, hits);
+    }
+    if let Some(t) = &app.term {
+        term::draw(f, app, t, hits);
     }
     if let Some(c) = &app.confirm {
         draw_confirm(f, app, &c.message, hits);

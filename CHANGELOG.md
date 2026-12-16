@@ -6,7 +6,7 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); las vers
 
 ### Añadido
 
-- **Versión de día**: `T` (o el botón del pie, o la paleta de comandos) pasa de noche a día y lo guarda en `theme`: cada paleta tiene su par claro (`tokyonight-dia`, `catppuccin-dia`, `gruvbox-dia`). De día odotui pinta también el fondo, así que se ve bien en una terminal oscura. Con Omarchy se sigue el tema del sistema cuando ya es como se pide. La página web tiene su propio botón y arranca como el sistema.
+- **Versión de día**: `T` (o el botón del pie, o la paleta de comandos) pasa de noche a día y lo guarda en `theme`: cada paleta tiene su par claro (`tokyonight-dia`, `catppuccin-dia`, `gruvbox-dia`). De día odotui pinta también el fondo, así que se ve bien en una terminal oscura. Con Omarchy se sigue el tema del sistema cuando ya es como se pide. La página web tiene su propio botón (arriba a la derecha) y arranca como el sistema.
 - **Servidor, como Odoo.sh**: pestaña Servidor (`6`) y `odotui daemon`, un proceso en segundo plano que se enciende y apaga desde la TUI (`D`) y sigue vivo al cerrarla. Cuida **entornos** (una BD de un perfil, en `[[env]]` del config): «Mantener vivo» levanta su Odoo si se cae (cada 20 s, con espera creciente) y «Desplegar solo» sigue una rama y hace un **build** por cada commit nuevo: `merge --ff-only`, `-u` de los addons instalados que cambiaron, reinicio si hace falta y tests opcionales. Exige una carpeta limpia y en la rama (recomienda `git worktree`), no reintenta un commit que ya falló, guarda los 40 últimos builds con su log y avisa en el escritorio. `b` fuerza un build.
 - **Página web del servidor** (`w` la activa, `W` la abre; `http://localhost:8099`): entornos con la tira de sus builds, el log de cada uno, Build / Entrar / Reiniciar y las casillas Vivo · Auto · Tests; los Odoo corriendo y los perfiles; el log del daemon, y una guía «el mejor uso de odotui». Va dentro del binario, con sus fuentes, sin nada de fuera. Solo escucha en `127.0.0.1` salvo que se configure `bind` con un `token`; las acciones exigen la cabecera `X-Odotui` y se valida el `Host`.
 - **Webhooks** de GitHub y GitLab: `POST /hook/<entorno>` con el `secret` del entorno (firma `X-Hub-Signature-256`, `X-Gitlab-Token` o `?secret=`) dispara el build al instante.
@@ -21,6 +21,8 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); las vers
 
 ### Cambiado
 
+- **odoo shell y psql en una ventana**: `S` y `P` ya no suspenden la TUI: el programa corre en su propia pseudoterminal y se ve en una ventana, con su historial, autocompletado y paginador. La rueda recorre hasta 10 000 líneas, arrastrar copia y los colores son los del tema. `Ctrl+C` es del programa, `Ctrl+D` sale y `Ctrl+Q` (o «Cerrar») lo termina. Si falla al conectar, la ventana se queda abierta con el error. Mientras tanto, las tareas y la IA siguen.
+- **Página web, modo oscuro más legible**: más contraste en el texto, los paneles, las líneas y los botones.
 - **Log de la restauración como en RDO**: lo que imprime `psql` al cargar el dump (`CREATE TABLE`, `COPY 1532`, `ALTER TABLE`…) aparece en el log en vivo, sin las líneas vacías ni los valores de los `setval`; `pg_restore` corre con `--verbose` y nombra cada tabla. El log guarda hasta 50 000 líneas para que quepa entero un dump de Odoo (~20 000).
 
 ## [0.2.0] - 2026-10-31
