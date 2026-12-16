@@ -75,24 +75,49 @@ fn running_list(f: &mut Frame, area: Rect, app: &App, hits: &mut HitMap) {
         if r.dev {
             spans.push(Span::styled("--dev  ", t.dim));
         }
-        if mine {
-            spans.push(Span::styled("este perfil", t.dim));
-        } else if !r.managed {
-            spans.push(Span::styled("iniciado fuera de odotui", t.dim));
+        match (&r.profile, r.managed) {
+            _ if mine => spans.push(Span::styled("este perfil", t.dim)),
+            (Some(name), true) => spans.push(Span::styled(
+                format!("perfil {name}"),
+                Style::new().fg(t.fg),
+            )),
+            _ => spans.push(Span::styled("iniciado fuera de odotui", t.dim)),
         }
         f.render_widget(Line::from(spans), row);
-        // «abrir», a la derecha y clicable.
-        let open = " abrir ";
-        let w = open.len() as u16;
-        if row.width > w + 2 {
-            let r_open = Rect::new(row.right() - w - 1, row.y, w, 1);
-            let style = if app.hovered(r_open) {
+        // «conectar» y «abrir», a la derecha y clicables.
+        let connecting = app.connecting.is_some();
+        let buttons = [
+            (" abrir ", Action::OpenRunning(i), true),
+            (
+                if connecting {
+                    " conectando… "
+                } else {
+                    " conectar "
+                },
+                Action::ConnectRunning(i),
+                !connecting && r.profile.is_some(),
+            ),
+        ];
+        let mut x = row.right().saturating_sub(1);
+        for (label, action, enabled) in buttons {
+            let w = label.chars().count() as u16;
+            if x < row.x + w + 2 {
+                break;
+            }
+            x -= w;
+            let rect = Rect::new(x, row.y, w, 1);
+            let style = if !enabled {
+                Style::new().fg(t.dim).bg(t.surface)
+            } else if app.hovered(rect) {
                 Style::new().fg(t.bg).bg(t.accent).bold()
             } else {
                 Style::new().fg(t.accent).bg(t.surface)
             };
-            f.render_widget(Line::styled(open, style), r_open);
-            hits.push(r_open, Action::OpenRunning(i));
+            f.render_widget(Line::styled(label, style), rect);
+            if enabled {
+                hits.push(rect, action);
+            }
+            x = x.saturating_sub(1);
         }
     }
 }
@@ -215,6 +240,8 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, hits: &mut HitMap) {
         Btn::new("L", "Logs on/off", Action::Cmd(Cmd::InstLogs)),
         Btn::new("v", "--dev", Action::Cmd(Cmd::InstDev)).enabled(local),
         Btn::new("o", "Abrir", Action::Cmd(Cmd::InstOpen)),
+        Btn::new("c", "Conectar", Action::Cmd(Cmd::InstConnect))
+            .enabled(running && app.connecting.is_none()),
         Btn::new("f", "Seguir", Action::Cmd(Cmd::Follow)),
         Btn::new("/", "Filtrar", Action::Filter(Pane::InstanceLog)),
         Btn::new("C", "Limpiar", Action::Cmd(Cmd::ClearLog)),

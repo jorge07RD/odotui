@@ -57,6 +57,10 @@ La barra muestra el avance real. Abajo está el historial (las restauraciones de
 | `L` | Seguir o dejar el log |
 | `v` | `--dev=all` (solo local, al próximo inicio) |
 | `o` | Abrir Odoo en el navegador |
+| `c` | Conectar: entrar ya dentro, como admin. Si corre con todas las BDs, pregunta a cuál (favoritas y recientes primero) |
+
+En «Odoo corriendo» cada fila dice «este perfil» o «perfil X», y trae «conectar» (de
+cualquier perfil, sin cambiar el activo) y «abrir».
 
 El log se colorea por partes: nivel, BD, logger, peticiones web (método, ruta, estado, tiempo)
 y tracebacks con una banda roja.

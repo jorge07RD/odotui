@@ -386,6 +386,74 @@ fn running_odoo_is_visible_everywhere() {
     assert!(find(&buf, "iniciado fuera de odotui", Some(y2)).is_some());
     let (ox, oy) = find(&buf, " abrir ", Some(y2)).unwrap();
     assert_eq!(app.hits.at(ox + 1, oy), Some(Action::OpenRunning(1)));
+    // Externo sin perfil conocido: «conectar» se ve pero no hace nada.
+    let (cx, cy) = find(&buf, " conectar ", Some(y2)).unwrap();
+    assert_eq!(app.hits.at(cx + 1, cy), None);
+}
+
+#[test]
+fn connect_from_running_odoo() {
+    use crate::odoo::running::Running;
+    let mut app = App::for_tests();
+    app.tab = Tab::Instance;
+    app.cfg.profiles.push(crate::config::Profile {
+        name: "otro".into(),
+        ..Default::default()
+    });
+    let r = |pid, profile: &str, port| Running {
+        pid: Some(pid),
+        container: None,
+        profile: Some(profile.into()),
+        managed: true,
+        port,
+        db: None,
+        dev: false,
+    };
+    app.running = vec![r(10, "dev", 8069), r(20, "otro", 8020)];
+    let buf = render(&mut app);
+    // El de otro perfil dice cuál es, en vez de «este perfil».
+    let (_, y_dev) = find(&buf, "pid 10", None).unwrap();
+    assert!(find(&buf, "este perfil", Some(y_dev)).is_some());
+    let (_, y_otro) = find(&buf, "pid 20", None).unwrap();
+    assert!(find(&buf, "perfil otro", Some(y_otro)).is_some());
+    assert!(find(&buf, "este perfil", Some(y_otro)).is_none());
+    assert_eq!(
+        hit(&app, &buf, " conectar ", Some(y_otro)),
+        Some(Action::ConnectRunning(1))
+    );
+    assert_eq!(
+        hit(&app, &buf, " abrir ", Some(y_otro)),
+        Some(Action::OpenRunning(1))
+    );
+
+    // El de este perfil corre con todas las BDs: pregunta a cuál entrar.
+    let (cx, cy) = find(&buf, " conectar ", Some(y_dev)).unwrap();
+    click(&mut app, cx + 1, cy);
+    assert!(app.palette.as_ref().is_some_and(|p| p.connect));
+    let items = app.palette_items();
+    assert_eq!(items.len(), 2, "solo las BDs de Odoo: {items:?}");
+    assert_eq!(items[0].1, Action::ConnectDb(0));
+    let buf = render(&mut app);
+    assert!(find(&buf, "Conectar a dev: ¿qué BD?", None).is_some());
+    assert!(find(&buf, "acme_staging", None).is_some());
+}
+
+#[test]
+fn connect_button_in_instance_toolbar() {
+    let mut app = App::for_tests();
+    app.tab = Tab::Instance;
+    let buf = render(&mut app);
+    // Detenido: no hay a qué conectar.
+    assert_ne!(
+        hit(&app, &buf, "Conectar", None),
+        Some(Action::Cmd(Cmd::InstConnect))
+    );
+    app.inst_status = "running".into();
+    let buf = render(&mut app);
+    assert_eq!(
+        hit(&app, &buf, "Conectar", None),
+        Some(Action::Cmd(Cmd::InstConnect))
+    );
 }
 
 #[test]
