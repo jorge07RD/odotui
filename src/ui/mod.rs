@@ -18,8 +18,9 @@ use std::time::Duration;
 
 use ratatui::{
     Frame,
+    buffer::Buffer,
     layout::{Constraint, Layout, Margin, Rect},
-    style::Style,
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{Block, Clear, Paragraph, Wrap},
 };
@@ -28,6 +29,7 @@ use crate::{
     app::App,
     form::{FieldKind, Form},
     input::{Action, HitMap, Pane, Tab},
+    theme::Theme,
 };
 
 const TOAST: Duration = Duration::from_secs(5);
@@ -70,12 +72,27 @@ pub fn draw(f: &mut Frame, app: &App, hits: &mut HitMap) {
         draw_confirm(f, app, &c.message, hits);
     }
     draw_toast(f, body, app);
+    if app.theme.paint {
+        paint_background(f.buffer_mut(), &app.theme);
+    }
 
     // Al abrir (toda la pantalla) o al entrar por primera vez en una pestaña
     // (solo su cuerpo): el cuadro ya dibujado aparece trazado (ver `intro`).
     if let Some((elapsed, whole)) = app.intro_elapsed() {
         let zone = if whole { area } else { body };
         intro::apply(f.buffer_mut(), zone, elapsed, &app.theme);
+    }
+}
+
+/// Da color a lo que quedó con el de la terminal (que suele ser oscura).
+fn paint_background(buf: &mut Buffer, t: &Theme) {
+    for cell in &mut buf.content {
+        if cell.bg == Color::Reset {
+            cell.bg = t.bg;
+        }
+        if cell.fg == Color::Reset {
+            cell.fg = t.fg;
+        }
     }
 }
 
@@ -250,7 +267,9 @@ fn draw_header(f: &mut Frame, row: Rect, app: &App, hits: &mut HitMap) {
 fn draw_footer(f: &mut Frame, row: Rect, app: &App, hits: &mut HitMap) {
     let t = &app.theme;
     f.buffer_mut().set_style(row, Style::new().bg(t.bar));
+    let other = if t.light { "noche" } else { "día" };
     let buttons: &[(&str, &str, Action)] = &[
+        ("T", other, Action::DayNight),
         (":", "comandos", Action::Palette),
         ("?", "ayuda", Action::Help),
         ("q", "salir", Action::Quit),
@@ -477,7 +496,7 @@ fn draw_help(f: &mut Frame, app: &App, hits: &mut HitMap) {
             "b  m  g",
             "build ahora · mantener vivo · desplegar solo (Servidor)",
         ),
-        item("X", "cancelar la tarea en curso"),
+        item("X  T", "cancelar la tarea en curso · versión de día/noche"),
         item("q  Ctrl+C", "salir"),
         Line::raw(""),
         head("Formularios"),

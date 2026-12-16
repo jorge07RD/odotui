@@ -216,6 +216,8 @@ pub enum Cmd {
 pub enum Action {
     Tab(Tab),
     NextProfile,
+    /// Pasar de la versión de día a la de noche o al revés.
+    DayNight,
     UseProfile(usize),
     /// Clic en una fila: la selecciona; si ya lo estaba, la abre.
     Row(Pane, usize),

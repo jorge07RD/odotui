@@ -31,7 +31,7 @@ Bases de datos, backups, servidor y módulos: con el mouse, con el teclado o con
 | 🤖 **IA por MCP** | Claude Code, opencode o Codex manejan odotui entero: entienden modelos y vistas, restauran, actualizan, corren tests y leen tracebacks. **Si la TUI está abierta, lo ves en vivo.** |
 | 🖱️ **Mouse o teclado** | Todo se puede hacer con clics (pestañas, filas, casillas, botones, rueda) o con teclas. Cada botón muestra su tecla. |
 | 🐳 **Docker o local** | Perfiles para `docker compose` o para Odoo desde el código fuente con su Postgres. |
-| 🎨 **Sigue tu tema** | En [Omarchy](https://omarchy.org) usa la paleta del sistema y cambia con ella; incluye tokyonight, catppuccin y gruvbox. |
+| 🎨 **Sigue tu tema** | En [Omarchy](https://omarchy.org) usa la paleta del sistema y cambia con ella; incluye tokyonight, catppuccin y gruvbox, cada uno con su versión de día (`T`). |
 
 ## 📸 Capturas
 
@@ -183,6 +183,26 @@ backups_dir = "/home/yo/backups"
 - 🐳 **docker**: `psql` corre dentro de `pg_container`. Odoo se maneja con `docker start/stop/restart`; los módulos, con `docker exec <odoo_container> odoo …`. El filestore se copia con `docker cp` y se le hace `chown odoo:odoo`.
 - 💻 **local**: `odoo-bin` corre **en segundo plano**, con su pid y su log en `~/.local/state/odotui/`. Sobrevive a la TUI y la IA ve la misma instancia. Pararlo le manda SIGINT para que cierre limpio.
 
+## 🎨 Temas: noche y día
+
+`T` pasa de noche a día desde cualquier pestaña (también con el botón del pie o desde la paleta de comandos) y guarda la elección en `theme`:
+
+```toml
+theme = "tokyonight-dia"
+```
+
+| Noche | Día |
+|---|---|
+| `tokyonight` | `tokyonight-dia` |
+| `catppuccin` | `catppuccin-dia` |
+| `gruvbox` | `gruvbox-dia` |
+| `omarchy`: la paleta del sistema | `omarchy-dia` |
+
+- Sin `theme`, usa `omarchy` si está instalado y, si no, `tokyonight`.
+- De noche se ve el fondo de tu terminal; de día odotui pinta el suyo, así que se lee bien en una terminal oscura.
+- `omarchy` sigue al sistema, sea claro u oscuro. Si pides lo contrario con `T`, se guarda `omarchy-dia` u `omarchy-noche`, que usan tokyonight mientras el sistema no coincida.
+- La [página web](#-servidor-entornos-que-se-despliegan-solos) va aparte: tiene su propio botón.
+
 ## 💾 Backups
 
 | Formato | Restaurar | Crear |
@@ -226,7 +246,7 @@ git push origin testing   # en unos segundos: build en la página y aviso en el 
 | `o` | entrar en Odoo como admin |
 | `c` | ajustes: puerto, intervalo de revisión, dirección y token |
 
-**La página web** sale del mismo daemon, sin nada de fuera: entornos con la tira de sus builds, el log de cada build, Build / Entrar / Reiniciar, los Odoo corriendo, el log del daemon y una guía de uso. Por defecto solo escucha en `127.0.0.1`; para abrirla desde otra máquina pon `bind = "0.0.0.0"` y un `token` (sin token no arranca).
+**La página web** sale del mismo daemon, sin nada de fuera: entornos con la tira de sus builds, el log de cada build, Build / Entrar / Reiniciar, los Odoo corriendo, el log del daemon y una guía de uso. Se abre de día o de noche según tu sistema; el botón de sol o luna del riel lo cambia y el navegador lo recuerda. Por defecto solo escucha en `127.0.0.1`; para abrirla desde otra máquina pon `bind = "0.0.0.0"` y un `token` (sin token no arranca).
 
 **Webhooks**: no hacen falta (el daemon revisa la rama cada `interval` s), pero con un `secret` en el entorno, `POST /hook/<entorno>` dispara el build al instante. Valida la firma de GitHub (`X-Hub-Signature-256`), el `X-Gitlab-Token` o `?secret=`; un push a otra rama se ignora.
 
@@ -269,6 +289,7 @@ tests = true
 | clic en la barra de filtro | `/` · `Esc` | filtrar (en Módulos, buscar) · borrar el filtro; escribiendo, `↑↓` eligen fila |
 | clic en un chip | `s` (Módulos) | Todos · Instalados · Propios · Cambiados · Disponibles |
 | `≡` | `:` | paleta de comandos (sin importar tildes) |
+| `T día` · `T noche` | `T` | versión de día o de noche (se guarda en `theme`) |
 | `? ayuda` · `q salir` | `?` · `q` | ayuda · salir |
 
 ## 📁 Archivos

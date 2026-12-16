@@ -4,8 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>odotui · servidor</title>
+<script>
+// Antes de pintar, para que no parpadee: lo elegido aquí o, si no, lo del sistema.
+(() => {
+  const saved = localStorage.getItem("odotui.theme");
+  const light = saved ? saved === "light" : matchMedia("(prefers-color-scheme: light)").matches;
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+})();
+</script>
 <style>
-/* Data terminal (seed 1970321556), dark. La cara: cada cifra, commit y hora
+/* Data terminal (seed 1970321556), de noche y de día. La cara: cada cifra, commit y hora
    en JetBrains Mono como en la terminal; la única línea de acento es el azul
    tokyonight de la TUI.
    Rejilla a 1440: 1440 − 55 (riel) − 2×32 (márgenes) = 1321 de lienzo.
@@ -13,6 +21,7 @@
 @font-face { font-family: "Public Sans"; src: url("fonts/public-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 :root {
+  color-scheme: dark;
   --ground: #171719; --surface: #131217; --raised: #212023; --border: #222224; --rule: #1b1a1f;
   --control: #3a3a3e; --text: #ffffff; --muted: #8a8c92; --soft: #bdbdc0;
   --accent: #7aa2f7;
@@ -21,12 +30,29 @@
   --pill-negative-bg: #2c1a20; --pill-negative-ink: #e5566f;
   --pill-warning-bg: #2a2416; --pill-warning-ink: #d9a441;
   --pill-neutral-bg: #212023; --pill-neutral-ink: #bdbdc0;
+  --control-hover: #55555a; --on-primary: #000000; --primary-hover: #dcdcde;
+  --row-hover: #17161b; --row-selected: #18171c;
   --shadow: 0 12px 28px rgba(0,0,0,.2);
   --radius-card: 6px; --radius-control: 999px;
   --row: 42px; --rail: 55px; --gap: 24px; --pad: 32px; --control-h: 34px;
   --fs-title: 26px; --fs-section: 20px; --fs-kpi: 20px; --fs-body: 13px; --fs-small: 12px;
   --sans: "Public Sans", Inter, system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+/* De día: el azul y los estados, más oscuros para que se lean sobre blanco. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #f3f3f5; --surface: #ffffff; --raised: #e8e8ec; --border: #dcdce1; --rule: #ececf0;
+  --control: #c3c3ca; --text: #17171a; --muted: #65676e; --soft: #44464c;
+  --accent: #2959aa;
+  --positive: #24784f; --negative: #c02a45; --warning: #8f5c00;
+  --pill-positive-bg: #dff2e9; --pill-positive-ink: #1b6442;
+  --pill-negative-bg: #fbe3e7; --pill-negative-ink: #a82038;
+  --pill-warning-bg: #f9edd0; --pill-warning-ink: #7a4e00;
+  --pill-neutral-bg: #e8e8ec; --pill-neutral-ink: #44464c;
+  --control-hover: #9a9aa3; --on-primary: #ffffff; --primary-hover: #38383d;
+  --row-hover: #f8f8fa; --row-selected: #f1f4fa;
+  --shadow: 0 12px 28px rgba(20,20,30,.14);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -43,18 +69,21 @@ button { font: inherit; color: inherit; }
 .rail { position: fixed; inset: 0 auto 0 0; width: var(--rail); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 6px; background: var(--ground); z-index: 5; }
 .mark { width: 30px; height: 30px; display: grid; place-items: center; margin-bottom: 18px; text-decoration: none; }
-.rail a.nav { position: relative; width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted);
+.rail .nav { position: relative; width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted);
   border-radius: 6px; text-decoration: none; }
-.rail a.nav:hover { color: var(--text); background: var(--raised); }
+.rail button.nav { background: none; border: 0; padding: 0; cursor: pointer; }
+.rail .nav:hover { color: var(--text); background: var(--raised); }
 .rail a.nav[aria-current="page"] { color: var(--text); }
 .rail a.nav[aria-current="page"]::after { content: ""; position: absolute; right: -8px; top: 10px; bottom: 10px; width: 1px; background: var(--accent); }
 .rail .nav span { display: none; }
 .rail .sep { width: 20px; height: 1px; background: var(--border); margin: 8px 0; }
 .rail .bottom { margin-top: auto; }
+/* El botón muestra a dónde lleva: el sol de noche, la luna de día */
+[data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
 .tip { position: absolute; left: 48px; top: 50%; transform: translateY(-50%); background: var(--raised); color: var(--text);
   padding: 4px 8px; border-radius: 4px; font-size: var(--fs-small); white-space: nowrap; pointer-events: none; opacity: 0;
   box-shadow: var(--shadow); transition: opacity .12s; }
-.rail a.nav:hover .tip, .rail a.nav:focus-visible .tip { opacity: 1; }
+.rail .nav:hover .tip, .rail .nav:focus-visible .tip { opacity: 1; }
 
 main { margin-left: var(--rail); padding: 28px var(--pad) 48px; min-height: 100vh; }
 .view[hidden] { display: none; }
@@ -82,10 +111,10 @@ h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spa
 .btn { height: var(--control-h); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--control);
   background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
   transition: background .12s, border-color .12s, transform .06s; }
-.btn:hover { background: var(--raised); border-color: #55555a; }
+.btn:hover { background: var(--raised); border-color: var(--control-hover); }
 .btn:active { transform: translateY(1px); }
-.btn.primary { background: var(--text); color: #000; border-color: var(--text); font-weight: 600; }
-.btn.primary:hover { background: #dcdcde; }
+.btn.primary { background: var(--text); color: var(--on-primary); border-color: var(--text); font-weight: 600; }
+.btn.primary:hover { background: var(--primary-hover); }
 .btn.small { height: 28px; padding: 0 11px; font-size: var(--fs-small); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .actions { display: flex; gap: 8px; align-items: center; }
@@ -98,7 +127,7 @@ th:first-child, td:first-child { padding-left: 20px; }
 th:last-child, td:last-child { padding-right: 20px; }
 th.num, td.num { text-align: right; white-space: nowrap; }
 tbody tr { cursor: pointer; }
-tbody tr:hover td { background: #17161b; }
+tbody tr:hover td { background: var(--row-hover); }
 .two { line-height: 18px; }
 .two small { display: block; color: var(--muted); font-size: var(--fs-small); }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -109,7 +138,7 @@ tbody tr:hover td { background: #17161b; }
 /* Selección: la línea de acento de 1px, del ancho de la etiqueta */
 .sel-label { position: relative; }
 tr[aria-selected="true"] .sel-label::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 1px; background: var(--accent); }
-tr[aria-selected="true"] td { background: #18171c; }
+tr[aria-selected="true"] td { background: var(--row-selected); }
 
 /* Entornos */
 .envs td { height: 60px; }
@@ -228,7 +257,7 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
     border-right: 0; border-top: 1px solid var(--border); }
   .mark, .rail .sep, .tip { display: none; }
   .rail .bottom { margin-top: 0; }
-  .rail a.nav { width: auto; height: 52px; padding: 0 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .rail .nav { width: auto; height: 52px; padding: 0 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
   .rail .nav span { display: block; font-size: 11px; }
   .rail a.nav[aria-current="page"]::after { right: 10px; left: 10px; top: auto; bottom: 4px; width: auto; height: 1px; }
   main { margin-left: 0; padding: 20px var(--pad) 88px; }
@@ -254,7 +283,7 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
 <body>
 <nav class="rail" aria-label="odotui">
   <a class="mark" href="#entornos" aria-label="odotui">
-    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 18.5 10 10 18.5 1.5 10Z" fill="#7aa2f7"/><path d="M10 6.2 13.8 10 10 13.8 6.2 10Z" fill="#171719"/></svg>
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 18.5 10 10 18.5 1.5 10Z" fill="var(--accent)"/><path d="M10 6.2 13.8 10 10 13.8 6.2 10Z" fill="var(--ground)"/></svg>
   </a>
   <a class="nav" href="#entornos" data-view="entornos" aria-label="Entornos">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
@@ -269,6 +298,10 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20"/></svg>
     <span>Guía</span><em class="tip" role="tooltip">El mejor uso de odotui</em>
   </a>
+  <button class="nav bottom" id="theme" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+    <span></span><em class="tip" role="tooltip"></em>
+  </button>
 </nav>
 
 <main>
@@ -838,6 +871,24 @@ function render() {
   const hook = S.envs.find((e) => e.hook) || S.envs.find((e) => e.branch);
   if (hook && S.daemon.web) $("hook-url").textContent = `${S.daemon.web.replace("localhost", "tu-maquina")}/hook/${hook.name}?secret=…`;
 }
+
+// ── Día y noche ───────────────────────────────────────────────────────────
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const other = theme === "light" ? "noche" : "día", b = $("theme");
+  b.setAttribute("aria-label", `Versión de ${other}`);
+  b.querySelector("span").textContent = other === "día" ? "Día" : "Noche";
+  b.querySelector(".tip").textContent = `Versión de ${other}`;
+}
+$("theme").onclick = () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  localStorage.setItem("odotui.theme", next);
+  setTheme(next);
+};
+setTheme(document.documentElement.dataset.theme);
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
+  if (!localStorage.getItem("odotui.theme")) setTheme(e.matches ? "light" : "dark");
+});
 
 // ── Pantallas por hash ────────────────────────────────────────────────────
 const route = () => (location.hash.slice(1) || "entornos");
