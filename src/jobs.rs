@@ -15,6 +15,8 @@ pub enum Sink {
     Instance,
     Modules,
     Profiles,
+    /// Pestaña Servidor (daemon, entornos y builds).
+    Server,
 }
 
 /// Avance de una tarea larga, para quien lo pidió (una IA por MCP).

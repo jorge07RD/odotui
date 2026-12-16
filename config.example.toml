@@ -41,3 +41,28 @@ odoo_url = "http://localhost:8069"
 backups_dir = "/home/usuario/backups"
 filestore_dir = "/home/usuario/.local/share/Odoo/filestore"
 addons_dir = "/home/usuario/odoo17/custom_addons"
+
+# ── Servidor de desarrollo, como Odoo.sh ─────────────────────────────────
+# `odotui daemon` (lo enciendes en la pestaña Servidor) mantiene vivos los
+# entornos, despliega lo que subes a su rama y sirve una página web.
+[server]
+web = true            # página en http://localhost:8099
+port = 8099
+interval = 30         # segundos entre revisiones de las ramas
+# bind = "0.0.0.0"    # escuchar fuera de esta máquina: exige token
+# token = "…"         # se entra con http://<host>:8099/?token=…
+
+# Un entorno: una BD de un perfil. Con keep_alive, si Odoo se cae vuelve a
+# levantarlo; con branch + auto_deploy, al subir a esa rama hace git pull,
+# actualiza (-u) los módulos que cambiaron y reinicia: el build de Odoo.sh.
+[[env]]
+name = "testing"
+profile = "docker-17"
+db = "acme_testing"
+keep_alive = true
+branch = "testing"
+remote = "origin"     # vacío = la rama local (cada commit despliega)
+# repo = "/home/usuario/odoo17"   # vacío = la carpeta git de los addons
+auto_deploy = true
+tests = false         # correr los tests de lo actualizado en cada build
+# secret = "…"        # webhook: POST /hook/testing?secret=…

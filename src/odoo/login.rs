@@ -161,7 +161,7 @@ fn local_host(odoo_url: &str) -> Result<String> {
     }
 }
 
-fn nonce() -> String {
+pub fn nonce() -> String {
     use std::io::Read;
     let mut b = [0u8; 16];
     if std::fs::File::open("/dev/urandom")

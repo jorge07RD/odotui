@@ -33,6 +33,7 @@ pub struct Glyphs {
     pub info: &'static str,
     pub filter: &'static str,
     pub backup: &'static str,
+    pub deploy: &'static str,
 }
 
 pub const NERD: Glyphs = Glyphs {
@@ -51,6 +52,7 @@ pub const NERD: Glyphs = Glyphs {
     info: "\u{f05a}",
     filter: "\u{f0b0}",
     backup: "\u{f187}",
+    deploy: "\u{f0ee}",
 };
 
 pub const PLAIN: Glyphs = Glyphs {
@@ -69,6 +71,7 @@ pub const PLAIN: Glyphs = Glyphs {
     info: "i",
     filter: "/",
     backup: "▤",
+    deploy: "⇡",
 };
 
 /// Pastilla redondeada: `(contenido)` con fondo `bg` sobre `outer` (o el

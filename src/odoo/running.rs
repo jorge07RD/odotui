@@ -10,7 +10,7 @@ use crate::{
     odoo::instance,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Running {
     /// Pid de `odoo-bin` (local) o `None` (docker).
     pub pid: Option<i32>,

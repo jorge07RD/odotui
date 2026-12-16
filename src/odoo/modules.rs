@@ -299,6 +299,18 @@ pub async fn run(
     tx: &Tx,
     cancel: &CancellationToken,
 ) -> Result<String> {
+    Ok(run_counted(p, db, install, names, tx, cancel).await?.0)
+}
+
+/// Como `run`, y además cuántos errores dejó Odoo en el log.
+pub async fn run_counted(
+    p: &Profile,
+    db: &str,
+    install: bool,
+    names: &[String],
+    tx: &Tx,
+    cancel: &CancellationToken,
+) -> Result<(String, usize)> {
     if names.is_empty() {
         bail!("no hay módulos marcados");
     }
@@ -318,11 +330,12 @@ pub async fn run(
     } else {
         "actualizado(s)"
     };
-    Ok(if errors > 0 {
+    let msg = if errors > 0 {
         format!("{list} {verb} con {errors} error(es) en el log")
     } else {
         format!("{list} {verb}")
-    })
+    };
+    Ok((msg, errors))
 }
 
 #[cfg(test)]
