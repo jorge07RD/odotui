@@ -22,16 +22,16 @@
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 :root {
   color-scheme: dark;
-  --ground: #171719; --surface: #131217; --raised: #212023; --border: #222224; --rule: #1b1a1f;
-  --control: #3a3a3e; --text: #ffffff; --muted: #8a8c92; --soft: #bdbdc0;
-  --accent: #7aa2f7;
-  --positive: #44a282; --negative: #e5566f; --warning: #d9a441;
-  --pill-positive-bg: #1b2828; --pill-positive-ink: #5fc39c;
-  --pill-negative-bg: #2c1a20; --pill-negative-ink: #e5566f;
-  --pill-warning-bg: #2a2416; --pill-warning-ink: #d9a441;
-  --pill-neutral-bg: #212023; --pill-neutral-ink: #bdbdc0;
-  --control-hover: #55555a; --on-primary: #000000; --primary-hover: #dcdcde;
-  --row-hover: #17161b; --row-selected: #18171c;
+  --ground: #121215; --surface: #1d1d22; --raised: #2d2d34; --border: #3a3a43; --rule: #35353d;
+  --control: #74747f; --text: #f7f7f9; --muted: #b0b2ba; --soft: #dadade;
+  --accent: #8fb3ff;
+  --positive: #5ccb9d; --negative: #ff8292; --warning: #efbd62;
+  --pill-positive-bg: #173a2d; --pill-positive-ink: #86e3bd;
+  --pill-negative-bg: #47202a; --pill-negative-ink: #ffa9b4;
+  --pill-warning-bg: #3f3213; --pill-warning-ink: #f7d08a;
+  --pill-neutral-bg: #34343c; --pill-neutral-ink: #dadade;
+  --control-hover: #9a9aa6; --on-primary: #000000; --primary-hover: #dcdcde;
+  --row-hover: #25252b; --row-selected: #262a36;
   --shadow: 0 12px 28px rgba(0,0,0,.2);
   --radius-card: 6px; --radius-control: 999px;
   --row: 42px; --rail: 55px; --gap: 24px; --pad: 32px; --control-h: 34px;
@@ -69,21 +69,18 @@ button { font: inherit; color: inherit; }
 .rail { position: fixed; inset: 0 auto 0 0; width: var(--rail); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 6px; background: var(--ground); z-index: 5; }
 .mark { width: 30px; height: 30px; display: grid; place-items: center; margin-bottom: 18px; text-decoration: none; }
-.rail .nav { position: relative; width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted);
+.rail a.nav { position: relative; width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted);
   border-radius: 6px; text-decoration: none; }
-.rail button.nav { background: none; border: 0; padding: 0; cursor: pointer; }
-.rail .nav:hover { color: var(--text); background: var(--raised); }
+.rail a.nav:hover { color: var(--text); background: var(--raised); }
 .rail a.nav[aria-current="page"] { color: var(--text); }
 .rail a.nav[aria-current="page"]::after { content: ""; position: absolute; right: -8px; top: 10px; bottom: 10px; width: 1px; background: var(--accent); }
 .rail .nav span { display: none; }
 .rail .sep { width: 20px; height: 1px; background: var(--border); margin: 8px 0; }
 .rail .bottom { margin-top: auto; }
-/* El botón muestra a dónde lleva: el sol de noche, la luna de día */
-[data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
 .tip { position: absolute; left: 48px; top: 50%; transform: translateY(-50%); background: var(--raised); color: var(--text);
   padding: 4px 8px; border-radius: 4px; font-size: var(--fs-small); white-space: nowrap; pointer-events: none; opacity: 0;
   box-shadow: var(--shadow); transition: opacity .12s; }
-.rail .nav:hover .tip, .rail .nav:focus-visible .tip { opacity: 1; }
+.rail a.nav:hover .tip, .rail a.nav:focus-visible .tip { opacity: 1; }
 
 main { margin-left: var(--rail); padding: 28px var(--pad) 48px; min-height: 100vh; }
 .view[hidden] { display: none; }
@@ -95,7 +92,10 @@ h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spa
 .finding b { font-weight: 600; color: var(--text); }
 .finding .bad { color: var(--negative); }
 .finding .warn { color: var(--warning); }
-.fresh { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-small); white-space: nowrap; padding-top: 6px; }
+.fresh { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-small); white-space: nowrap; }
+.side { display: flex; align-items: center; gap: 16px; flex: none; }
+/* El botón dice a dónde lleva: el sol cuando está oscuro, la luna cuando está claro */
+[data-theme="dark"] .theme .moon, [data-theme="light"] .theme .sun { display: none; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--positive); flex: none; }
 .dot.off { background: var(--control); }
 .dot.bad { background: var(--negative); }
@@ -257,12 +257,13 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
     border-right: 0; border-top: 1px solid var(--border); }
   .mark, .rail .sep, .tip { display: none; }
   .rail .bottom { margin-top: 0; }
-  .rail .nav { width: auto; height: 52px; padding: 0 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .rail a.nav { width: auto; height: 52px; padding: 0 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
   .rail .nav span { display: block; font-size: 11px; }
   .rail a.nav[aria-current="page"]::after { right: 10px; left: 10px; top: auto; bottom: 4px; width: auto; height: 1px; }
   main { margin-left: 0; padding: 20px var(--pad) 88px; }
   h1 { font-size: 22px; }
   .titlerow { flex-direction: column; gap: 8px; }
+  .side { align-self: stretch; justify-content: space-between; flex-wrap: wrap; }
   .col-branch, .col-builds, .col-trigger, .col-mods, .col-when, .col-odoo { display: none; }
   .mob-state { display: inline-block; margin-left: 8px; vertical-align: 1px; }
   .col-commit { max-width: 150px; }
@@ -298,10 +299,6 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20"/></svg>
     <span>Guía</span><em class="tip" role="tooltip">El mejor uso de odotui</em>
   </a>
-  <button class="nav bottom" id="theme" type="button">
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
-    <span></span><em class="tip" role="tooltip"></em>
-  </button>
 </nav>
 
 <main>
@@ -312,7 +309,7 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
         <h1 id="t-entornos">Entornos</h1>
         <p class="finding" id="finding">Leyendo el estado del daemon…</p>
       </div>
-      <div class="fresh" id="fresh"><span class="dot off"></span><span>conectando</span></div>
+      <div class="side"><div class="fresh" id="fresh"><span class="dot off"></span><span>conectando</span></div><button class="btn small theme" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg><span></span></button></div>
     </div>
     <div id="demo-note" class="notice" hidden>Datos de ejemplo: esta página no está servida por <code>odotui daemon</code>. Enciéndelo en la pestaña Servidor de la TUI (<kbd>D</kbd>) y ábrela desde allí (<kbd>W</kbd>).</div>
 
@@ -362,7 +359,7 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
         <h1 id="t-maquina">Odoo en esta máquina</h1>
         <p class="finding" id="m-finding">—</p>
       </div>
-      <div class="fresh" id="m-fresh"></div>
+      <div class="side"><div class="fresh" id="m-fresh"></div><button class="btn small theme" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg><span></span></button></div>
     </div>
     <div class="grid2">
       <div class="panel">
@@ -395,6 +392,7 @@ code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
         <h1 id="t-guia">El mejor uso de odotui</h1>
         <p class="finding">Odoo.sh en tu máquina: copias de producción neutralizadas, ramas que se despliegan solas y una IA que trabaja a la vista.</p>
       </div>
+      <div class="side"><button class="btn small theme" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg><span></span></button></div>
     </div>
     <div class="guide">
       <div class="panel">
@@ -875,12 +873,10 @@ function render() {
 // ── Día y noche ───────────────────────────────────────────────────────────
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  const other = theme === "light" ? "noche" : "día", b = $("theme");
-  b.setAttribute("aria-label", `Versión de ${other}`);
-  b.querySelector("span").textContent = other === "día" ? "Día" : "Noche";
-  b.querySelector(".tip").textContent = `Versión de ${other}`;
+  const text = theme === "light" ? "Tema oscuro" : "Tema claro";
+  for (const t of document.querySelectorAll(".theme span")) t.textContent = text;
 }
-$("theme").onclick = () => {
+for (const b of document.querySelectorAll(".theme")) b.onclick = () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   localStorage.setItem("odotui.theme", next);
   setTheme(next);

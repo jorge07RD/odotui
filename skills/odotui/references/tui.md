@@ -37,7 +37,7 @@ rueda y arrastre.
 | `*` | BD favorita sí/no (también clic en ☆): favoritas arriba, luego la usada más recientemente |
 | `i` | Correr Odoo solo con la BD seleccionada (en Instancia, `a` vuelve a todas) |
 | `o` · `O` | Conectar: Odoo en el navegador ya dentro, como admin · eligiendo el usuario (selector con filtro) |
-| `S` · `P` | `odoo shell` · `psql` interactivos; la TUI se suspende y vuelve al salir |
+| `S` · `P` | `odoo shell` · `psql` interactivos en una ventana de la TUI; todas las teclas son del programa, `Ctrl+D` sale y `Ctrl+Q` la cierra |
 
 ## 2 Restaurar
 

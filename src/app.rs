@@ -43,6 +43,7 @@ use crate::{
         running,
     },
     server::{self, builds::Build},
+    term::Term,
     theme::{self, Theme},
     ui::widgets::{Glyphs, NERD, PLAIN},
 };
@@ -61,13 +62,6 @@ pub enum Pending {
     DeleteEnv(usize),
     RestartInstance,
     Quit,
-}
-
-/// Lo que necesita la terminal entera: lo hace el bucle principal, fuera de
-/// la interfaz (patrón de tuisentry).
-pub enum Effect {
-    /// Un programa interactivo (`odoo shell`, `psql`) con la terminal heredada.
-    Interactive { spec: Spec, label: String },
 }
 
 /// Tareas más largas que esto avisan al escritorio al terminar.
@@ -225,8 +219,10 @@ pub struct App {
     cfg_stamp: Option<SystemTime>,
     /// `false` en las pruebas: no se lee el daemon real de la máquina.
     live_server: bool,
-    /// Para el bucle principal (se vacía en cada vuelta).
-    pub effects: Vec<Effect>,
+    /// Ventana abierta con `psql` u `odoo shell`.
+    pub term: Option<Term>,
+    /// Cuántas se han abierto: el número de la próxima.
+    terms: u64,
 }
 
 impl App {
@@ -321,7 +317,8 @@ impl App {
             build_log_key: None,
             cfg_stamp: None,
             live_server: true,
-            effects: vec![],
+            term: None,
+            terms: 0,
         }
     }
 
@@ -1018,6 +1015,20 @@ impl App {
                 }
                 Err(e) => self.toast(format!("✗ BDs de «{profile}»: {e}")),
             },
+            Ev::TermOutput => {}
+            Ev::TermExit(id, failed) => {
+                if let Some(t) = self.term.as_mut().filter(|t| t.id == id) {
+                    match failed {
+                        // Se queda a la vista: suele ser por qué no conectó.
+                        Some(why) => t.failed = Some(why),
+                        None => {
+                            let label = t.label.clone();
+                            self.term = None;
+                            self.toast(format!("saliste de {label}"));
+                        }
+                    }
+                }
+            }
             Ev::Login(r) => {
                 self.connecting = None;
                 match r {
@@ -1279,6 +1290,8 @@ impl App {
                 // Cierra la capa de más arriba.
                 if self.confirm.is_some() {
                     self.confirm = None;
+                } else if let Some(t) = self.term.take() {
+                    t.close();
                 } else if self.palette.is_some() {
                     self.palette = None;
                 } else if self.help {
@@ -1456,37 +1469,24 @@ impl App {
                 let Some(db) = self.selected_db().cloned() else {
                     return;
                 };
-                let spec = if c == Cmd::DbShell {
+                let (what, spec) = if c == Cmd::DbShell {
                     if db.version.is_none() {
                         return self.toast("no es una BD de Odoo");
                     }
-                    modules::odoo_sub(&p, Some("shell"))
-                        .map(|s| s.args(["-d", &db.name, "--no-http"]))
+                    let spec = modules::odoo_sub(&p, Some("shell"))
+                        .map(|s| s.args(["-d", &db.name, "--no-http"]));
+                    ("odoo shell", spec.map_err(|e| e.to_string()))
                 } else {
-                    Ok(pg::psql(&p, &db.name))
+                    ("psql", Ok(pg::psql(&p, &db.name)))
                 };
-                if spec.is_ok() {
-                    let what = if c == Cmd::DbShell {
-                        "odoo shell"
-                    } else {
-                        "psql"
-                    };
-                    self.touch_db(&db.name, what);
-                }
-                match spec {
-                    Ok(spec) => self.effects.push(Effect::Interactive {
-                        spec,
-                        label: format!(
-                            "{} en «{}»",
-                            if c == Cmd::DbShell {
-                                "odoo shell"
-                            } else {
-                                "psql"
-                            },
-                            db.name
-                        ),
-                    }),
-                    Err(e) => self.toast(format!("✗ {e}")),
+                self.terms += 1;
+                let label = format!("{what} en «{}»", db.name);
+                match spec.and_then(|s| Term::open(self.terms, label, &s, self.tx.clone())) {
+                    Ok(t) => {
+                        self.touch_db(&db.name, what);
+                        self.term = Some(t);
+                    }
+                    Err(e) => self.toast(format!("✗ {what}: {e}")),
                 }
             }
             Cmd::CopyError => {
@@ -2751,7 +2751,9 @@ impl App {
             TermEvent::Key(k) if k.kind == KeyEventKind::Press => self.on_key(k),
             TermEvent::Mouse(m) => self.on_mouse(m),
             TermEvent::Paste(text) => {
-                if let Some(f) = &mut self.form {
+                if let Some(t) = &mut self.term {
+                    t.paste(&text);
+                } else if let Some(f) = &mut self.form {
                     f.paste(&text);
                 } else if let Some(p) = &mut self.palette {
                     p.query.push_str(text.trim());
@@ -2785,6 +2787,17 @@ impl App {
         // pestaña nueva, empieza la de esa).
         self.intro = None;
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        // Con una ventana de psql u odoo shell, todas las teclas (también
+        // Ctrl+C) son del programa, menos la que la cierra.
+        if self.confirm.is_none()
+            && let Some(t) = &mut self.term
+        {
+            let done = t.failed.is_some() && matches!(k.code, KeyCode::Enter | KeyCode::Esc);
+            if done || ctrl && k.code == KeyCode::Char('q') {
+                return self.apply(Action::Close);
+            }
+            return t.key(k);
+        }
         if ctrl && k.code == KeyCode::Char('c') {
             return self.request_quit();
         }
@@ -2996,7 +3009,47 @@ impl App {
         }
     }
 
+    /// En la ventana de psql u odoo shell: rueda para el historial y arrastrar
+    /// para copiar. `false` si el evento no es suyo (p. ej. el botón Cerrar).
+    fn term_mouse(&mut self, m: MouseEvent) -> bool {
+        if self.confirm.is_some() {
+            return false;
+        }
+        let Some(t) = &mut self.term else {
+            return false;
+        };
+        match m.kind {
+            MouseEventKind::ScrollDown => t.scroll(3),
+            MouseEventKind::ScrollUp => t.scroll(-3),
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some(from) = self.press
+                    && t.contains(from.0, from.1)
+                {
+                    t.drag(from, (m.column, m.row));
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                t.select = None;
+                return false;
+            }
+            MouseEventKind::Up(MouseButton::Left) if t.select.is_some() => {
+                self.press = None;
+                if let Some(text) = t.selected_text() {
+                    match crate::clip::copy(&text) {
+                        Ok(()) => self.toast("✓ copiado"),
+                        Err(e) => self.toast(format!("✗ no pude copiar: {e}")),
+                    }
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn on_mouse(&mut self, m: MouseEvent) {
+        if self.term_mouse(m) {
+            return;
+        }
         match m.kind {
             MouseEventKind::Moved => {
                 self.hover = Some(Position::new(m.column, m.row));
