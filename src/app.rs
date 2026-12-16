@@ -120,7 +120,7 @@ pub struct LoginPick {
 
 pub struct App {
     pub cfg: Config,
-    cfg_path: PathBuf,
+    pub cfg_path: PathBuf,
     pub profile: usize,
     /// Sube al cambiar de perfil: las respuestas de antes se descartan.
     generation: u64,
@@ -803,8 +803,8 @@ impl App {
         }
     }
 
-    /// La web cambia la config (casillas de los entornos): se releen los
-    /// entornos y el servidor si el archivo cambió y no hay nada a medias.
+    /// La web cambia la config (casillas de los entornos) y otra TUI, el tema:
+    /// se releen los entornos, el servidor y el tema si el archivo cambió y no hay nada a medias.
     fn reload_cfg_if_changed(&mut self) {
         let stamp = cfg_stamp(&self.cfg_path);
         if stamp == self.cfg_stamp || self.form.is_some() {
@@ -814,6 +814,10 @@ impl App {
         if let Ok(disk) = Config::load(&self.cfg_path) {
             self.cfg.envs = disk.envs;
             self.cfg.server = disk.server;
+            if disk.theme != self.cfg.theme {
+                self.theme = Theme::by_name(disk.theme.as_deref());
+                self.cfg.theme = disk.theme;
+            }
             self.env_list.clamp(self.cfg.envs.len());
         }
     }
@@ -1176,6 +1180,16 @@ impl App {
                 }
             }
             Action::UseProfile(i) => self.switch_profile(i),
+            Action::DayNight => {
+                let name = Theme::toggled(self.cfg.theme.as_deref());
+                self.theme = Theme::by_name(Some(&name));
+                self.cfg.theme = Some(name);
+                self.save_cfg(if self.theme.light {
+                    "versión de día"
+                } else {
+                    "versión de noche"
+                });
+            }
             Action::Row(pane, i) => self.click_row(pane, i),
             Action::Toggle(Pane::ModList, i) => {
                 self.focus = Pane::ModList;
@@ -2675,6 +2689,8 @@ impl App {
                 all.push((format!("Perfil: usar {}", p.name), Action::UseProfile(i)));
             }
         }
+        let other = if self.theme.light { "noche" } else { "día" };
+        all.push((format!("Tema: versión de {other}"), Action::DayNight));
         all.push(("Ayuda".into(), Action::Help));
         all.push(("Salir".into(), Action::Quit));
         self.palette_filter(all)
@@ -2806,6 +2822,7 @@ impl App {
             KeyCode::Char('?') => Some(Action::Help),
             KeyCode::Char(':') => Some(Action::Palette),
             KeyCode::Char('p') => Some(Action::NextProfile),
+            KeyCode::Char('T') => Some(Action::DayNight),
             KeyCode::Tab => Some(Action::Tab(
                 Tab::ALL[(self.tab.index() + 1) % Tab::ALL.len()],
             )),
@@ -3068,8 +3085,7 @@ impl App {
         if self.ticks.is_multiple_of(12) {
             self.refresh_running();
         }
-        if self.ticks.is_multiple_of(4) && self.cfg.theme.as_deref().is_none_or(|t| t == "omarchy")
-        {
+        if self.ticks.is_multiple_of(4) && Theme::follows_system(self.cfg.theme.as_deref()) {
             let stamp = theme::omarchy_stamp();
             if stamp != self.theme_stamp {
                 self.theme_stamp = stamp;

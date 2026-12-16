@@ -20,6 +20,7 @@ rueda y arrastre.
 | `y` · clic en una línea roja | Copiar el último error (o ese) con su traceback |
 | `C` | Limpiar el log |
 | `X` | Cancelar la tarea en curso |
+| `T` | Versión de día o de noche |
 | `?` · `q` | Ayuda · salir |
 
 ## 1 BDs

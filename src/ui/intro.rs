@@ -164,7 +164,14 @@ pub fn apply(buf: &mut Buffer, area: Rect, elapsed: Duration, theme: &Theme) {
         return;
     }
     let lines = strokes(buf, area);
-    let head = mix(theme.accent, Color::Rgb(255, 255, 255), 0.45);
+    // La cabeza del trazo resalta sobre el fondo: más clara de noche, más
+    // oscura de día.
+    let glow = if theme.light {
+        theme.fg
+    } else {
+        Color::Rgb(255, 255, 255)
+    };
+    let head = mix(theme.accent, glow, 0.45);
 
     for i in 0..w * h {
         let (x, y) = (i % w, i / w);

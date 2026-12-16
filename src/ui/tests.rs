@@ -49,6 +49,45 @@ fn hit(app: &App, buf: &Buffer, text: &str, y: Option<u16>) -> Option<Action> {
     app.hits.at(x, y)
 }
 
+#[test]
+fn day_version_paints_everything_and_toggles_back() {
+    use ratatui::style::Color;
+    let path = std::env::temp_dir().join(format!("odotui-dia-{}.toml", std::process::id()));
+    let mut app = App::for_tests();
+    app.cfg_path = path.clone();
+    let night = render(&mut app);
+    assert!(night.content.iter().any(|c| c.bg == Color::Reset));
+    assert_eq!(hit(&app, &night, "T día", Some(35)), Some(Action::DayNight));
+
+    app.apply(Action::DayNight);
+    let saved = crate::config::Config::load(&path).unwrap();
+    assert_eq!(saved.theme.as_deref(), Some("tokyonight-dia"));
+    app.toast = None;
+    // Ninguna celda se queda con los colores de la terminal, tampoco con un
+    // popup encima (`Clear` los repone).
+    for tab in Tab::ALL {
+        app.tab = tab;
+        for help in [false, true] {
+            app.help = help;
+            let day = render(&mut app);
+            assert!(
+                day.content
+                    .iter()
+                    .all(|c| c.bg != Color::Reset && c.fg != Color::Reset),
+                "{tab:?} help={help}"
+            );
+        }
+    }
+    app.help = false;
+    let day = render(&mut app);
+    assert_eq!(hit(&app, &day, "T noche", Some(35)), Some(Action::DayNight));
+
+    app.apply(Action::DayNight);
+    assert_eq!(app.cfg.theme.as_deref(), Some("tokyonight"));
+    assert!(!app.theme.light);
+    let _ = std::fs::remove_file(path);
+}
+
 fn click(app: &mut App, x: u16, y: u16) {
     let ev = |kind| {
         Event::Mouse(MouseEvent {

@@ -1,6 +1,7 @@
 # odotui — copia en ~/.config/odotui/config.toml (o créalos desde la pestaña Perfiles).
 
-# Tema: omarchy (sigue el del sistema), tokyonight, catppuccin, gruvbox.
+# Tema: omarchy (sigue el del sistema), tokyonight, catppuccin, gruvbox. Con
+# «-dia» al final, su versión clara (p. ej. "tokyonight-dia"); T la alterna.
 # theme = "omarchy"
 # Íconos de Nerd Font; pon false si tu terminal no usa una.
 # icons = true
